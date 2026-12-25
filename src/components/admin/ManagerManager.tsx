@@ -15,7 +15,8 @@ import {
   TrendingUp,
   AlertCircle,
   MapPin,
-  ChevronRight
+  ChevronRight,
+  Trash2
 } from 'lucide-react';
 import { dbService, getTodayDate, BRANCHES } from '../../services/db';
 import type { BranchId, UserProfile, ManagerDailyReport } from '../../types';
@@ -35,13 +36,14 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
   const [activeSubTab, setActiveSubTab] = useState<'branches' | 'reports'>('branches');
   const [createSuccess, setCreateSuccess] = useState<string | null>(null);
 
-  // New Manager Form State
+  // New Manager / Branch Manager / Admission Officer Form State
   const [newManager, setNewManager] = useState({
+    role: 'branch_manager' as 'manager' | 'branch_manager' | 'admission_officer',
     name: '',
     email: '',
     phone: '',
     branchId: 'dadagapatty' as BranchId,
-    designation: 'Center Operations Manager'
+    designation: 'Branch Manager'
   });
 
   useEffect(() => {
@@ -50,7 +52,12 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
     return () => window.removeEventListener('educenter-db-change', handleDbChange);
   }, []);
 
-  const managersList = dbService.getManagerList(selectedBranch);
+  const adminsList = dbService.getAdminList();
+  const generalManagersList = dbService.getGeneralManagerList();
+  const branchManagersList = dbService.getBranchManagerList(selectedBranch);
+  const admissionOfficersList = dbService.getAdmissionOfficerList();
+  const allStaffList = dbService.getStaffList(selectedBranch);
+  const managersList = [...dbService.getManagerList(selectedBranch), ...admissionOfficersList];
   const managerReports = dbService.getManagerDailyReports(
     undefined, 
     undefined, 
@@ -60,34 +67,56 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
 
   const handleCreateManager = (e: React.FormEvent) => {
     e.preventDefault();
+    const isGM = newManager.role === 'manager';
+    const isAO = newManager.role === 'admission_officer';
     const branch = BRANCHES.find(b => b.id === newManager.branchId);
 
     const managerProfile: UserProfile = {
-      id: 'mgr-' + Date.now(),
-      role: 'manager',
+      id: (isGM ? 'gm-' : isAO ? 'ao-' : 'bm-') + Date.now(),
+      role: newManager.role,
       name: newManager.name.trim(),
-      email: newManager.email.trim() || `manager.${newManager.branchId}@cskacademy.com`,
+      email: newManager.email.trim() || `${newManager.role}.${newManager.branchId}@cskacademy.com`,
       phone: newManager.phone.trim(),
-      designation: newManager.designation.trim(),
+      designation:
+        newManager.designation.trim() ||
+        (isGM
+          ? 'General Manager (All Branches)'
+          : isAO
+            ? 'Admission Officer (Telecalling Head)'
+            : `${branch?.location || ''} Branch Manager`),
       branchId: newManager.branchId,
-      branchName: branch?.fullName || 'CSK Academy',
-      managerId: 'MGR-' + Math.floor(100 + Math.random() * 900),
-      createdAt: new Date().toISOString().split('T')[0]
+      branchName: isGM || isAO ? 'CSK Academy & InfoSpark Innovation Pvt Ltd' : (branch?.fullName || 'CSK Academy'),
+      managerId: (isGM ? 'GM-' : isAO ? 'AO-' : 'BM-') + Math.floor(100 + Math.random() * 900),
+      password: isGM ? 'manager123' : isAO ? 'admission123' : 'branch123',
+      createdAt: getTodayDate()
     };
 
     dbService.saveUser(managerProfile);
-    setCreateSuccess(`Manager ${managerProfile.name} assigned to ${branch?.name} (${branch?.location}) successfully!`);
+    setCreateSuccess(
+      isGM
+        ? `Manager ${managerProfile.name} added (oversees all 4 Salem branches)!`
+        : isAO
+          ? `Admission Officer ${managerProfile.name} added (responsible for Telecallers only)!`
+          : `Branch Manager ${managerProfile.name} assigned to ${branch?.name} (${branch?.location}) successfully!`
+    );
     setTimeout(() => {
       setCreateSuccess(null);
       setShowAddModal(false);
       setNewManager({
+        role: 'branch_manager',
         name: '',
         email: '',
         phone: '',
         branchId: 'dadagapatty',
-        designation: 'Center Operations Manager'
+        designation: 'Branch Manager'
       });
     }, 1200);
+  };
+
+  const handleDeleteUser = (u: UserProfile) => {
+    if (confirm(`Remove ${u.name} (${u.role === 'manager' ? 'Manager' : 'Branch Manager'}) from the hierarchy?`)) {
+      dbService.deleteUser(u.id);
+    }
   };
 
   const filteredManagers = managersList.filter(m =>
@@ -98,6 +127,46 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
 
   return (
     <div className="space-y-6">
+      {/* Organization Hierarchy Ribbon */}
+      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-amber-950 rounded-3xl p-5 text-white shadow-lg">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-wider text-amber-300">Official Organization Hierarchy</p>
+            <h3 className="text-base sm:text-lg font-black tracking-tight">Admins → Manager → Branch Manager → Staff</h3>
+          </div>
+          <span className="text-[11px] text-slate-300 font-medium">
+            {adminsList.length} Admin • {generalManagersList.length} Manager • {branchManagersList.length} Branch Mgrs • {admissionOfficersList.length} Admission Officer • {allStaffList.length} Staff
+          </span>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+          <div className="bg-purple-500/20 border border-purple-400/30 rounded-2xl p-3">
+            <span className="text-[10px] font-extrabold uppercase text-purple-200 block">Level 1 • Admins</span>
+            <p className="text-lg font-black mt-0.5">{adminsList.length}</p>
+            <p className="text-[10px] text-purple-100/80">Full access &amp; selfies</p>
+          </div>
+          <div className="bg-indigo-500/20 border border-indigo-400/30 rounded-2xl p-3">
+            <span className="text-[10px] font-extrabold uppercase text-indigo-200 block">Level 2 • Manager</span>
+            <p className="text-lg font-black mt-0.5">{generalManagersList.length}</p>
+            <p className="text-[10px] text-indigo-100/80">Oversees all 4 campuses</p>
+          </div>
+          <div className="bg-amber-500/20 border border-amber-400/30 rounded-2xl p-3">
+            <span className="text-[10px] font-extrabold uppercase text-amber-200 block">Level 3 • Branch Mgr</span>
+            <p className="text-lg font-black mt-0.5">{branchManagersList.length}</p>
+            <p className="text-[10px] text-amber-100/80">Manages assigned campus</p>
+          </div>
+          <div className="bg-teal-500/20 border border-teal-400/30 rounded-2xl p-3">
+            <span className="text-[10px] font-extrabold uppercase text-teal-200 block">Admission Officer</span>
+            <p className="text-lg font-black mt-0.5">{admissionOfficersList.length}</p>
+            <p className="text-[10px] text-teal-100/80">Telecallers only</p>
+          </div>
+          <div className="bg-emerald-500/20 border border-emerald-400/30 rounded-2xl p-3">
+            <span className="text-[10px] font-extrabold uppercase text-emerald-200 block">Level 4 • Staff</span>
+            <p className="text-lg font-black mt-0.5">{allStaffList.length}</p>
+            <p className="text-[10px] text-emerald-100/80">Trainers &amp; Telecallers</p>
+          </div>
+        </div>
+      </div>
+
       {/* Top Header & Sub-Tabs */}
       <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
         <div>
@@ -106,8 +175,8 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
               <Building2 className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="font-extrabold text-slate-900 text-base">4 Salem Branches Manager Assignment</h3>
-              <p className="text-xs text-slate-500">Assign dedicated managers for Dadagapatty, Kondalampatty, Ammapet, and New Bus Stand</p>
+              <h3 className="font-extrabold text-slate-900 text-base">Managers & Branch Managers Assignment</h3>
+              <p className="text-xs text-slate-500">Assign General Managers (all campuses) and dedicated Branch Managers per Salem campus</p>
             </div>
           </div>
         </div>
@@ -121,7 +190,7 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
                 activeSubTab === 'branches' ? 'bg-white text-amber-800 shadow-xs' : 'text-slate-600'
               }`}
             >
-              Branch Managers ({managersList.length})
+              Hierarchy ({managersList.length})
             </button>
             <button
               onClick={() => setActiveSubTab('reports')}
@@ -129,25 +198,95 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
                 activeSubTab === 'reports' ? 'bg-white text-amber-800 shadow-xs' : 'text-slate-600'
               }`}
             >
-              Manager Daily Reports ({managerReports.length})
+              Daily Reports ({managerReports.length})
             </button>
           </div>
 
           <button
-            onClick={() => setShowAddModal(true)}
-            className="px-4 py-2 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-md shadow-amber-600/20 transition-all shrink-0"
+            onClick={() => {
+              setNewManager({
+                role: 'manager',
+                name: '',
+                email: '',
+                phone: '',
+                branchId: 'new_bus_stand',
+                designation: 'General Manager (All Branches)'
+              });
+              setShowAddModal(true);
+            }}
+            className="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 active:scale-95 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-md shadow-indigo-600/20 transition-all shrink-0 cursor-pointer"
           >
-            <Plus className="w-4 h-4" /> Assign Manager
+            <Plus className="w-3.5 h-3.5" /> Add Manager
+          </button>
+
+          <button
+            onClick={() => {
+              setNewManager({
+                role: 'branch_manager',
+                name: '',
+                email: '',
+                phone: '',
+                branchId: 'dadagapatty',
+                designation: 'Branch Manager'
+              });
+              setShowAddModal(true);
+            }}
+            className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-xl text-xs font-bold flex items-center gap-1 shadow-md shadow-amber-600/20 transition-all shrink-0 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" /> Assign Branch Mgr
           </button>
         </div>
       </div>
 
       {activeSubTab === 'branches' ? (
         <div className="space-y-6">
-          {/* 4 Salem Campuses Grid Cards */}
+          {/* Level 2: General Managers Section */}
+          <div className="bg-white rounded-3xl p-5 border border-indigo-100 shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-indigo-100 text-indigo-800 border border-indigo-200">
+                  Level 2
+                </span>
+                <h4 className="font-extrabold text-slate-900 text-sm">Managers (All 4 Salem Branches)</h4>
+              </div>
+              <span className="text-xs font-bold text-indigo-700">{generalManagersList.length} Active</span>
+            </div>
+
+            {generalManagersList.length === 0 ? (
+              <p className="text-xs text-slate-400 italic py-4">No Manager assigned yet. Click "+ Add Manager" above.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {generalManagersList.map(gm => (
+                  <div key={gm.id} className="p-4 bg-indigo-50/60 border border-indigo-200/70 rounded-2xl text-xs flex items-start justify-between gap-2">
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <Shield className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                        <p className="font-black text-slate-900 text-sm truncate">{gm.name}</p>
+                        <span className="text-[10px] font-mono font-bold bg-indigo-100 text-indigo-900 px-1.5 py-0.5 rounded-full">
+                          {gm.managerId || 'GM'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] font-semibold text-indigo-800">{gm.designation || 'General Manager'}</p>
+                      <p className="text-[11px] text-slate-600 font-mono">{gm.phone}</p>
+                      <p className="text-[10px] text-slate-500 truncate">{gm.email}</p>
+                    </div>
+                    <button
+                      onClick={() => handleDeleteUser(gm)}
+                      className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer shrink-0"
+                      title="Remove Manager"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Level 3: 4 Salem Campuses Grid Cards (Branch Managers) */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {BRANCHES.map(branch => {
-              const assignedManager = managersList.find(m => m.branchId === branch.id);
+              const assignedManager = branchManagersList.find(m => m.branchId === branch.id);
               const branchStudents = dbService.getStudentList(branch.id);
               const branchStaff = dbService.getStaffList(branch.id);
 
@@ -200,18 +339,19 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
                   <button
                     onClick={() => {
                       setNewManager({
+                        role: 'branch_manager',
                         name: '',
                         email: '',
                         phone: '',
                         branchId: branch.id,
-                        designation: 'Center Operations Manager'
+                        designation: 'Branch Manager'
                       });
                       setShowAddModal(true);
                     }}
-                    className="w-full mt-3 py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1"
+                    className="w-full mt-3 py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-800 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    {assignedManager ? 'Assign Co-Manager' : 'Assign Manager'}
+                    {assignedManager ? 'Assign Co-Branch Manager' : 'Assign Branch Manager'}
                   </button>
                 </div>
               );
@@ -221,7 +361,7 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
           {/* All Assigned Managers Table/Cards */}
           <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row items-center justify-between gap-3">
-              <h4 className="font-extrabold text-slate-900 text-sm">All Salem Branch Managers Directory</h4>
+              <h4 className="font-extrabold text-slate-900 text-sm">All Managers & Branch Managers Directory</h4>
               <div className="relative w-full sm:w-72">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
@@ -242,21 +382,36 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
               ) : (
                 filteredManagers.map(mgr => {
                   const b = BRANCHES.find(br => br.id === mgr.branchId);
+                  const isGM = mgr.role === 'manager';
+                  const isAO = mgr.role === 'admission_officer';
                   return (
                     <div key={mgr.id} className="p-4 bg-slate-50 border border-slate-100 rounded-2xl text-xs space-y-2">
-                      <div className="flex items-start justify-between">
-                        <div>
-                          <p className="font-bold text-slate-900 text-sm">{mgr.name}</p>
-                          <p className="text-[11px] text-amber-700 font-semibold">{b?.name} - {b?.location}</p>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-900 text-sm truncate">{mgr.name}</p>
+                          <p className={`text-[11px] font-semibold ${isGM ? 'text-indigo-700' : isAO ? 'text-teal-700' : 'text-amber-700'}`}>
+                            {isGM ? 'All 4 Salem Campuses' : isAO ? 'Telecallers Only (All Campuses)' : `${b?.name} - ${b?.location}`}
+                          </p>
                         </div>
-                        <span className="text-[10px] font-mono font-bold bg-amber-100 text-amber-900 px-2 py-0.5 rounded-full">
-                          {b?.shortCode}
-                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            isGM ? 'bg-indigo-100 text-indigo-900' : isAO ? 'bg-teal-100 text-teal-900' : 'bg-amber-100 text-amber-900'
+                          }`}>
+                            {isGM ? 'Manager' : isAO ? 'Admission Officer' : 'Branch Manager'}
+                          </span>
+                          <button
+                            onClick={() => handleDeleteUser(mgr)}
+                            className="p-1 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
+                            title="Remove"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
                       </div>
                       <div className="space-y-0.5 text-[11px] text-slate-500">
                         <p>Phone: <strong className="text-slate-700 font-mono">{mgr.phone}</strong></p>
                         <p>Email: <span className="text-slate-700">{mgr.email}</span></p>
-                        <p>Role: <span className="text-slate-700">{mgr.designation || 'Branch Manager'}</span></p>
+                        <p>Designation: <span className="text-slate-700">{mgr.designation || (isGM ? 'General Manager' : 'Branch Manager')}</span></p>
                       </div>
                     </div>
                   );
@@ -348,8 +503,12 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
                   <Shield className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-extrabold text-slate-900 text-base">Assign Branch Manager</h3>
-                  <p className="text-xs text-slate-500">Assign a manager for Salem campuses</p>
+                  <h3 className="font-extrabold text-slate-900 text-base">
+                    {newManager.role === 'manager' ? 'Add Manager (All Branches)' : 'Assign Branch Manager'}
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Hierarchy: Admins → Manager → Branch Manager → Staff
+                  </p>
                 </div>
               </div>
               <button 
@@ -369,7 +528,32 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
 
             <form onSubmit={handleCreateManager} className="space-y-3.5 mt-3 overflow-y-auto pr-1 flex-1">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Manager Full Name *</label>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Hierarchy Role *</label>
+                <select
+                  value={newManager.role}
+                  onChange={e => {
+                    const nextRole = e.target.value as 'manager' | 'branch_manager' | 'admission_officer';
+                    setNewManager({
+                      ...newManager,
+                      role: nextRole,
+                      designation:
+                        nextRole === 'manager'
+                          ? 'General Manager (All Branches)'
+                          : nextRole === 'admission_officer'
+                            ? 'Admission Officer (Telecalling Head)'
+                            : 'Branch Manager'
+                    });
+                  }}
+                  className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-amber-500 outline-hidden bg-white font-bold text-slate-900"
+                >
+                  <option value="manager">Level 2 • Manager (All 4 Salem Branches)</option>
+                  <option value="branch_manager">Level 3 • Branch Manager (Assigned Campus)</option>
+                  <option value="admission_officer">Admission Officer (Telecallers Only)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Full Name *</label>
                 <input
                   type="text"
                   required
@@ -441,9 +625,9 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-xl text-xs font-bold shadow-md shadow-amber-600/20 transition-all flex items-center gap-1.5"
+                  className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 active:scale-95 text-white rounded-xl text-xs font-bold shadow-md shadow-amber-600/20 transition-all flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Check className="w-4 h-4" /> Save & Assign Manager
+                  <Check className="w-4 h-4" /> Save {newManager.role === 'manager' ? 'Manager' : 'Branch Manager'}
                 </button>
               </div>
             </form>

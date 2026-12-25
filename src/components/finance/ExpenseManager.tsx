@@ -23,7 +23,7 @@ import type {
 } from '../../types';
 
 interface ExpenseManagerProps {
-  viewerRole: 'admin' | 'manager';
+  viewerRole: 'admin' | 'manager' | 'branch_manager';
   currentBranchId?: BranchId;
   currentUserName?: string;
 }
@@ -34,7 +34,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({
   currentUserName
 }) => {
   const [selectedBranch, setSelectedBranch] = useState<BranchId | 'all'>(
-    viewerRole === 'admin' ? 'all' : (currentBranchId || 'all')
+    viewerRole === 'admin' || viewerRole === 'manager' ? 'all' : (currentBranchId || 'all')
   );
   const [selectedMonth, setSelectedMonth] = useState<string>(getTodayDate().substring(0, 7)); // YYYY-MM
   const [selectedCategory, setSelectedCategory] = useState<ExpenseCategory | 'all'>('all');
@@ -93,7 +93,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({
       paymentMode: formPaymentMode,
       paidTo: formPaidTo.trim() || 'Vendor',
       invoiceNumber: formInvoiceNumber.trim() || undefined,
-      approvedBy: currentUserName || (viewerRole === 'admin' ? 'Center Admin' : 'Branch Manager'),
+      approvedBy: currentUserName || (viewerRole === 'admin' ? 'Center Admin' : viewerRole === 'manager' ? 'Manager' : 'Branch Manager'),
       notes: formNotes.trim() || undefined
     });
 
@@ -217,7 +217,7 @@ export const ExpenseManager: React.FC<ExpenseManagerProps> = ({
       {/* Filter Bar */}
       <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 flex-wrap">
-          {viewerRole === 'admin' && (
+          {(viewerRole === 'admin' || viewerRole === 'manager') && (
             <div className="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
               <Building className="w-3.5 h-3.5 text-slate-400" />
               <select

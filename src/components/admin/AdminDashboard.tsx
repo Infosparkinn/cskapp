@@ -271,13 +271,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
       'Attendance ID', 'Date', 'Branch / Campus', 'Full Name', 'Role',
       'Staff / Manager ID', 'Phone Number', 'Shift Login Time', 'Shift Logout Time',
       'Total Hours / Shift Log', 'Attendance Status', 'Permission Details',
-      'Leave Details', 'Leave Category', 'Leave Status', 'Leave Days'
+      'Leave Details', 'Leave Category', 'Leave Status', 'Leave Days',
+      'Check-In Location', 'Check-Out Location', 'Selfie Attached (Admin Only)'
     ];
 
     const punchedRows = list.map(a => {
       const u = dbService.getUserById(a.staffId);
       const b = BRANCHES.find(br => br.id === (a.branchId || u?.branchId));
-      const isManager = u?.role === 'manager' || a.staffName.toLowerCase().includes('manager');
+      const isGM = u?.role === 'manager';
+      const isBranchMgr = u?.role === 'branch_manager';
+      const isAO = u?.role === 'admission_officer';
 
       const perm = permissionsList.find(p => 
         (p.staffId === a.staffId || p.staffName.toLowerCase() === a.staffName.toLowerCase()) && 
@@ -309,7 +312,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
         a.date,
         b?.fullName || 'CSK Academy',
         a.staffName,
-        isManager ? 'Branch Manager' : (u?.designation || 'Staff / Faculty'),
+        isGM ? 'Manager' : isBranchMgr ? 'Branch Manager' : isAO ? 'Admission Officer' : (u?.designation || 'Staff / Faculty'),
         u?.staffId || u?.managerId || a.staffId,
         u?.phone || 'N/A',
         a.loginTime || '--:--',
@@ -320,7 +323,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
         leaveDetails,
         leaveType,
         leaveStatus,
-        leaveDays
+        leaveDays,
+        a.checkInLocation ? `${a.checkInLocation.address || ''} (${a.checkInLocation.latitude}, ${a.checkInLocation.longitude})`.trim() : 'Not captured',
+        a.checkOutLocation ? `${a.checkOutLocation.address || ''} (${a.checkOutLocation.latitude}, ${a.checkOutLocation.longitude})`.trim() : 'Not captured',
+        (a.checkInSelfie || a.checkOutSelfie) ? 'Yes (Admin Only)' : 'No'
       ];
     });
 
@@ -335,7 +341,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
       if (!alreadyPunched) {
         const u = dbService.getUserById(l.userId);
         const b = BRANCHES.find(br => br.id === (l.branchId || u?.branchId));
-        const roleText = l.userRole === 'manager' ? 'Branch Manager' : (u?.designation || 'Staff / Faculty');
+        const roleText = l.userRole === 'manager' ? 'Manager' : l.userRole === 'branch_manager' ? 'Branch Manager' : l.userRole === 'admission_officer' ? 'Admission Officer' : (u?.designation || 'Staff / Faculty');
 
         leaveRows.push([
           `LEAVE-${l.id}`,
@@ -353,7 +359,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
           `${l.leaveType.toUpperCase()} Leave (${l.totalDays} day${l.totalDays > 1 ? 's' : ''}${l.isHalfDay ? ' - Half Day' : ''}): ${l.reason}`,
           `${l.leaveType.toUpperCase()} LEAVE`,
           l.status.toUpperCase(),
-          l.totalDays
+          l.totalDays,
+          'N/A',
+          'N/A',
+          'No'
         ]);
       }
     });
@@ -594,7 +603,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            <Building2 className="w-3.5 h-3.5" /> Branch Managers
+            <Building2 className="w-3.5 h-3.5" /> Managers & Hierarchy
           </button>
           <button
             onClick={() => setActiveTab('staff')}
@@ -1266,7 +1275,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
 
       {/* REPORTS VIEWER TAB */}
       {activeTab === 'reports' && (
-        <ReportsViewer initialBranch={currentBranch} initialMonth={selectedMonth} />
+        <ReportsViewer initialBranch={currentBranch} initialMonth={selectedMonth} viewerRole="admin" />
       )}
 
       {/* COURSES & INTERNSHIPS MANAGEMENT TAB ("make all course create should be editable like i can alter whever manager can") */}

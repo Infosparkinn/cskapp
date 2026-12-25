@@ -34,8 +34,48 @@ function assert(condition, message) {
   }
 }
 
+// STAGE 0: STAFF ROSTER & 4-TIER HIERARCHY VERIFICATION
+console.log('--- STAGE 0: STAFF ROSTER & 4-TIER HIERARCHY ---');
+const admins = dbService.getAdminList();
+const managers = dbService.getGeneralManagerList();
+const branchManagers = dbService.getBranchManagerList();
+const staffList = dbService.getStaffList();
+
+assert(admins.length >= 1, 'Level 1 (Admins) role exists');
+assert(managers.length >= 1, 'Level 2 (Manager) role exists');
+assert(branchManagers.length >= 1, 'Level 3 (Branch Manager) role exists');
+assert(staffList.length === 8, `Exactly 8 new staff members loaded (found ${staffList.length})`);
+
+const expectedEmails = [
+  'anand040593@gmail.com',
+  'gunalanaswini29@gmail.com',
+  'dharshinidharshini102@gmail.com',
+  'lavanyasowmiya31@gmail.com',
+  'priya9092335829@gmail.com',
+  'logulogesh18001@gmail.com',
+  'sowndharyaguna23@gmail.com',
+  'sonalithiyagarajan@gmail.com'
+];
+assert(
+  expectedEmails.every(e => staffList.some(s => s.email.toLowerCase() === e)),
+  'All 8 specified staff emails present'
+);
+assert(
+  !staffList.some(s => s.name === 'Kavitha R' || s.email === 'staff@cskacademy.com' || s.id === 'usr-stf-1'),
+  'Old mock staff removed'
+);
+
+const admissionOfficers = dbService.getAdmissionOfficerList();
+assert(admissionOfficers.length >= 1, 'Admission Officer role exists');
+const telecallers = dbService.getTelecallerList();
+assert(telecallers.length === 4, `Admission Officer scope strictly matches 4 telecallers (found ${telecallers.length})`);
+assert(
+  telecallers.every(t => t.jobRole === 'telecalling' || t.jobRole === 'both'),
+  'Telecaller list excludes Trainer-only staff'
+);
+
 // STAGE 1: CRM & ADMISSIONS WORKFLOW
-console.log('--- STAGE 1: CRM LEAD CAPTURE & PIPELINE ---');
+console.log('\n--- STAGE 1: CRM LEAD CAPTURE & PIPELINE ---');
 const newLead = dbService.addLead({
   name: 'Anitha Ramesh',
   phone: '9842199881',
@@ -45,8 +85,8 @@ const newLead = dbService.addLead({
   status: 'new',
   priority: 'hot',
   source: 'walk_in',
-  assignedStaffId: 'usr-stf-1',
-  assignedStaffName: 'Kavitha R',
+  assignedStaffId: 'usr-stf-lavanya',
+  assignedStaffName: 'Lavanya. S',
   notes: 'Inquired about weekend batches',
   nextFollowUpDate: getTodayDate(),
   nextFollowUpTime: '04:00 PM'
@@ -70,7 +110,7 @@ const enrollResult = dbService.convertLeadToStudent(newLead.id, {
   totalFees: 30000, // Total Fee
   paidFees: 10000, // Initial Paid
   paymentMode: 'cash',
-  collectedBy: 'Logesh Kannan'
+  collectedBy: 'Lavanya. S'
 });
 
 assert(enrollResult !== null, 'Lead converted into student');
@@ -114,11 +154,31 @@ assert(paymentRes.student.paymentHistory.length === 2, '2 Payment receipts logge
 // STAGE 4: SHIFT ATTENDANCE & PUNCH WORKFLOW
 console.log('\n--- STAGE 4: SHIFT PUNCH WORKFLOW ---');
 const todayStr = getTodayDate();
-const checkIn = dbService.staffCheckIn('usr-stf-1', 'Kavitha R', 'dadagapatty');
+const checkIn = dbService.staffCheckIn('usr-stf-anand', 'Anand sivakumar', 'new_bus_stand', {
+  location: {
+    latitude: 11.6643,
+    longitude: 78.146,
+    accuracy: 12,
+    address: 'New Bus Stand, Salem',
+    capturedAt: '09:15 AM'
+  },
+  selfie: 'data:image/jpeg;base64,/9j/test'
+});
 assert(checkIn.loginTime !== undefined, 'Staff check-in recorded punch loginTime');
+assert(checkIn.checkInLocation?.latitude === 11.6643, 'Check-in GPS location saved');
+assert(checkIn.checkInSelfie === 'data:image/jpeg;base64,/9j/test', 'Optional check-in selfie saved for Admin only');
 
-const checkOut = dbService.staffCheckOut('usr-stf-1');
+const checkOut = dbService.staffCheckOut('usr-stf-anand', {
+  location: {
+    latitude: 11.6645,
+    longitude: 78.1462,
+    accuracy: 15,
+    address: 'New Bus Stand, Salem',
+    capturedAt: '06:15 PM'
+  }
+});
 assert(checkOut.logoutTime !== undefined, 'Staff check-out recorded punch logoutTime');
+assert(checkOut.checkOutLocation?.latitude === 11.6645, 'Check-out GPS location saved');
 assert(checkOut.totalHours !== undefined, 'Shift duration computed');
 
 // STAGE 5: OPERATING EXPENSES & MULTI-BRANCH P&L
@@ -142,7 +202,7 @@ assert(typeof plSummary.profitMargin === 'string', 'Profit Margin computed as pe
 
 // STAGE 6: STAFF PAYROLL WORKFLOW
 console.log('\n--- STAGE 6: PAYROLL & SALARY DISBURSEMENT ---');
-const salarySlip = dbService.generateSalarySlip('usr-stf-1', todayStr.slice(0, 7));
+const salarySlip = dbService.generateSalarySlip('usr-stf-anand', todayStr.slice(0, 7));
 assert(salarySlip !== null, 'Monthly salary slip generated');
 assert(salarySlip.baseSalary > 0, 'Base salary calculated from staff role');
 assert(salarySlip.netPayable > 0, 'Net payable computed after attendance deductions');
@@ -168,3 +228,4 @@ console.log('========================================================');
 if (failCount > 0) {
   process.exit(1);
 }
+process.exit(0);

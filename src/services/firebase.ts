@@ -5,6 +5,7 @@ import {
   collection, 
   doc, 
   setDoc, 
+  deleteDoc,
   getDocs, 
   onSnapshot 
 } from 'firebase/firestore';
@@ -116,6 +117,17 @@ export async function fetchCollectionFromCloud(collectionName: string): Promise<
   } catch (err) {
     console.warn(`Firestore fetch note for ${collectionName}:`, err);
     return null;
+  }
+}
+
+export async function deleteDocumentFromCloud(collectionName: string, docId: string) {
+  const { db } = getFirebaseApp();
+  if (!db) return;
+  try {
+    const docRef = doc(db, collectionName, docId);
+    await deleteDoc(docRef);
+  } catch (err) {
+    console.warn(`Firestore delete note for ${collectionName}/${docId}:`, err);
   }
 }
 

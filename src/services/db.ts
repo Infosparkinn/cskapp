@@ -25,9 +25,12 @@ import type {
   ExpenseCategory,
   StaffSalaryConfig,
   SalarySlip,
-  CampusNotice
+  CampusNotice,
+  EmployeeRole,
+  UserRole,
+  AttendanceLocation
 } from '../types';
-import { syncDocumentToCloud, fetchCollectionFromCloud, subscribeToCloudCollection } from './firebase';
+import { syncDocumentToCloud, fetchCollectionFromCloud, subscribeToCloudCollection, deleteDocumentFromCloud } from './firebase';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -146,26 +149,124 @@ export const BRANCHES: Branch[] = [
   }
 ];
 
-// Storage keys (v7 - Full ERP, CRM, LMS, IMS & Financial integration)
-const KEY_USERS = 'csk_users_v6';
-const KEY_STAFF_ATTENDANCE = 'csk_staff_attendance_v5';
-const KEY_STAFF_PERMISSIONS = 'csk_staff_permissions_v6';
-const KEY_LEAVE_REQUESTS = 'csk_leave_requests_v7';
+// Storage keys (v8 - Real staff roster & 4-tier hierarchy: Admins -> Manager -> Branch Manager -> Staff)
+const KEY_USERS = 'csk_users_v7';
+const KEY_STAFF_ATTENDANCE = 'csk_staff_attendance_v6';
+const KEY_STAFF_PERMISSIONS = 'csk_staff_permissions_v7';
+const KEY_LEAVE_REQUESTS = 'csk_leave_requests_v8';
 const KEY_STUDENT_ATTENDANCE = 'csk_student_attendance_v5';
 const KEY_WORK_REPORTS = 'csk_work_reports_v5';
 const KEY_MANAGER_REPORTS = 'csk_manager_reports_v5';
 const KEY_COURSES = 'csk_courses_v5';
-const KEY_LEADS = 'csk_crm_leads_v1';
+const KEY_LEADS = 'csk_crm_leads_v2';
 const KEY_FEE_INSTALLMENTS = 'csk_fee_installments_v1';
 const KEY_FEE_REMINDERS = 'csk_fee_reminders_v1';
 const KEY_EXPENSES = 'csk_expenses_v1';
-const KEY_SALARY_SLIPS = 'csk_salary_slips_v1';
+const KEY_SALARY_SLIPS = 'csk_salary_slips_v2';
 const KEY_NOTICES = 'csk_notices_v1';
+
+// Legacy mock staff IDs/emails/names that must be removed and replaced
+const LEGACY_STAFF_IDS = new Set(['usr-stf-1', 'usr-stf-2', 'usr-stf-3', 'usr-stf-4']);
+const LEGACY_STAFF_EMAILS = new Set(['staff@cskacademy.com']);
+const LEGACY_STAFF_NAMES = new Set(['kavitha r', 'kavitha rajan', 'deepak sundaram', 'logesh kannan']);
+
+export const ROLE_HIERARCHY: { role: UserRole; level: number; label: string; plural: string }[] = [
+  { role: 'admin', level: 1, label: 'Admin', plural: 'Admins' },
+  { role: 'manager', level: 2, label: 'Manager', plural: 'Managers' },
+  { role: 'branch_manager', level: 3, label: 'Branch Manager', plural: 'Branch Managers' },
+  { role: 'admission_officer', level: 3, label: 'Admission Officer', plural: 'Admission Officers' },
+  { role: 'staff', level: 4, label: 'Staff', plural: 'Staff' },
+  { role: 'student', level: 5, label: 'Student', plural: 'Students' }
+];
+
+export function getRoleLabel(role?: UserRole | string): string {
+  switch (role) {
+    case 'admin': return 'Admin';
+    case 'manager': return 'Manager';
+    case 'branch_manager': return 'Branch Manager';
+    case 'admission_officer': return 'Admission Officer';
+    case 'staff': return 'Staff';
+    case 'student': return 'Student';
+    default: return 'Staff';
+  }
+}
+
+export function isManagerRole(role?: UserRole | string): boolean {
+  return role === 'manager' || role === 'branch_manager';
+}
+
+export async function captureCurrentLocation(): Promise<{ location?: AttendanceLocation; error?: string }> {
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    return { error: 'GPS location is not supported on this device/browser.' };
+  }
+
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const latitude = Number(pos.coords.latitude.toFixed(6));
+        const longitude = Number(pos.coords.longitude.toFixed(6));
+        const accuracy = pos.coords.accuracy ? Math.round(pos.coords.accuracy) : undefined;
+        let address: string | undefined;
+
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 3500);
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=17`,
+            { signal: controller.signal, headers: { 'Accept-Language': 'en' } }
+          );
+          clearTimeout(timeoutId);
+          if (res.ok) {
+            const data = await res.json();
+            if (data?.display_name) {
+              // Keep address concise (first 4 parts)
+              address = String(data.display_name).split(',').slice(0, 4).join(', ').trim();
+            }
+          }
+        } catch {
+          // Offline or rate-limited: fall back to coordinates
+        }
+
+        resolve({
+          location: {
+            latitude,
+            longitude,
+            accuracy,
+            address: address || `${latitude}, ${longitude}`,
+            capturedAt: getCurrentTime()
+          }
+        });
+      },
+      (err) => {
+        let msg = 'Unable to get location.';
+        if (err.code === 1) msg = 'Location permission denied. Please allow GPS access.';
+        else if (err.code === 2) msg = 'Location unavailable. Please turn on GPS.';
+        else if (err.code === 3) msg = 'Location request timed out. Please try again.';
+        resolve({ error: msg });
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
+    );
+  });
+}
+
+export function isLegacyRemovedStaff(user: UserProfile): boolean {
+  if (user.role !== 'staff') return false;
+  if (LEGACY_STAFF_IDS.has(user.id)) return true;
+  if (user.email && LEGACY_STAFF_EMAILS.has(user.email.trim().toLowerCase())) return true;
+  if (user.name && LEGACY_STAFF_NAMES.has(user.name.trim().toLowerCase())) return true;
+  return false;
+}
 
 // Wipe legacy test data cache
 try {
   localStorage.removeItem('csk_users_v3');
+  localStorage.removeItem('csk_users_v6');
   localStorage.removeItem('csk_staff_attendance_v3');
+  localStorage.removeItem('csk_staff_attendance_v5');
+  localStorage.removeItem('csk_staff_permissions_v6');
+  localStorage.removeItem('csk_leave_requests_v7');
+  localStorage.removeItem('csk_crm_leads_v1');
+  localStorage.removeItem('csk_salary_slips_v1');
   localStorage.removeItem('csk_student_attendance_v3');
   localStorage.removeItem('csk_work_reports_v3');
   localStorage.removeItem('csk_users');
@@ -253,7 +354,9 @@ const INITIAL_COURSES: Course[] = [
 ];
 
 const INITIAL_USERS: UserProfile[] = [
-  // 1. Admin Account
+  // ==========================================================
+  // HIERARCHY LEVEL 1: ADMINS
+  // ==========================================================
   {
     id: 'usr-admin-1',
     username: 'admin',
@@ -267,14 +370,35 @@ const INITIAL_USERS: UserProfile[] = [
     branchId: 'new_bus_stand',
     branchName: 'CSK Academy & InfoSpark Innovation Pvt Ltd'
   },
-  // 2. Manager Account (Branch Manager - Dadagapatty)
+
+  // ==========================================================
+  // HIERARCHY LEVEL 2: MANAGER (All Branches)
+  // ==========================================================
   {
-    id: 'usr-mgr-1',
+    id: 'usr-gm-1',
     username: 'manager',
-    managerId: 'MGR-001',
-    email: 'manager.salem@cskacademy.com',
+    managerId: 'GM-001',
+    email: 'manager@cskacademy.com',
     password: 'manager123',
     role: 'manager',
+    name: 'Operations Manager',
+    phone: '9845012340',
+    createdAt: '2026-01-03',
+    designation: 'General Manager (All Salem Branches)',
+    branchId: 'new_bus_stand',
+    branchName: 'CSK Academy & InfoSpark Innovation Pvt Ltd'
+  },
+
+  // ==========================================================
+  // HIERARCHY LEVEL 3: BRANCH MANAGERS (Per Campus)
+  // ==========================================================
+  {
+    id: 'usr-mgr-1',
+    username: 'branch_manager',
+    managerId: 'BM-001',
+    email: 'manager.salem@cskacademy.com',
+    password: 'branch123',
+    role: 'branch_manager',
     name: 'Ramesh Kumar',
     phone: '9845012346',
     createdAt: '2026-01-05',
@@ -285,35 +409,171 @@ const INITIAL_USERS: UserProfile[] = [
   {
     id: 'usr-mgr-2',
     username: 'manager_kondalampatty',
-    managerId: 'MGR-002',
+    managerId: 'BM-002',
     email: 'manager.kondalampatty@cskacademy.com',
-    password: 'manager123',
-    role: 'manager',
+    password: 'branch123',
+    role: 'branch_manager',
     name: 'Suresh K',
     phone: '9845012399',
     createdAt: '2026-01-10',
     designation: 'Kondalampatty Branch Manager',
     branchId: 'kondalampatty',
-    branchName: 'CSK Academy - Kondalampatty Campus'
+    branchName: 'CSK Academy - Kondalampatty, Salem'
   },
-  // 3. Staff Account (Senior Software Trainer)
+
+  // ==========================================================
+  // HIERARCHY: ADMISSION OFFICER (Telecallers Only)
+  // ==========================================================
   {
-    id: 'usr-stf-1',
-    username: 'staff',
-    staffId: 'STF-001',
-    email: 'staff@cskacademy.com',
+    id: 'usr-ao-1',
+    username: 'admission_officer',
+    managerId: 'AO-001',
+    email: 'admission@cskacademy.com',
+    password: 'admission123',
+    role: 'admission_officer',
+    name: 'Admission Officer',
+    phone: '9845012350',
+    createdAt: '2026-12-25',
+    designation: 'Admission Officer (Telecalling Head)',
+    branchId: 'new_bus_stand',
+    branchName: 'CSK Academy & InfoSpark Innovation Pvt Ltd'
+  },
+
+  // ==========================================================
+  // HIERARCHY LEVEL 4: STAFF (Trainers & Telecallers)
+  // ==========================================================
+  {
+    id: 'usr-stf-anand',
+    username: 'anand040593',
+    staffId: 'INF-NBS-001',
+    email: 'anand040593@gmail.com',
     password: 'staff123',
     role: 'staff',
-    name: 'Kavitha R',
-    phone: '9845012347',
-    jobRole: 'both',
-    qualification: 'M.Sc Computer Science / AI Trainer',
-    designation: 'Senior Software Trainer & AI Faculty',
-    createdAt: '2026-01-10',
+    name: 'Anand sivakumar',
+    phone: '8667735882',
+    jobRole: 'teaching',
+    qualification: 'BE ECE',
+    designation: 'Trainer',
+    createdAt: '2026-12-25',
+    branchId: 'new_bus_stand',
+    branchName: 'InfoSpark Innovation Pvt Ltd - New Bus Stand, Salem'
+  },
+  {
+    id: 'usr-stf-aswini',
+    username: 'gunalanaswini29',
+    staffId: 'CSK-KND-001',
+    email: 'gunalanaswini29@gmail.com',
+    password: 'staff123',
+    role: 'staff',
+    name: 'Aswini G.V',
+    phone: '9092422374',
+    jobRole: 'teaching',
+    qualification: 'MCA',
+    designation: 'Trainer',
+    createdAt: '2026-12-25',
+    branchId: 'kondalampatty',
+    branchName: 'CSK Academy - Kondalampatty, Salem'
+  },
+  {
+    id: 'usr-stf-dharshini',
+    username: 'dharshinidharshini102',
+    staffId: 'INF-NBS-002',
+    email: 'dharshinidharshini102@gmail.com',
+    password: 'staff123',
+    role: 'staff',
+    name: 'R.DHARSHINI',
+    phone: '7358859689',
+    jobRole: 'telecalling',
+    qualification: 'BE.CSE',
+    designation: 'Telecaller',
+    createdAt: '2026-12-25',
+    branchId: 'new_bus_stand',
+    branchName: 'InfoSpark Innovation Pvt Ltd - New Bus Stand, Salem'
+  },
+  {
+    id: 'usr-stf-lavanya',
+    username: 'lavanyasowmiya31',
+    staffId: 'CSK-DDG-001',
+    email: 'lavanyasowmiya31@gmail.com',
+    password: 'staff123',
+    role: 'staff',
+    name: 'Lavanya. S',
+    phone: '9487269967',
+    jobRole: 'teaching',
+    qualification: 'Msc. Statistics',
+    designation: 'Trainer',
+    createdAt: '2026-12-25',
     branchId: 'dadagapatty',
     branchName: 'CSK Academy - Dadagapatty, Salem'
   },
-  // 4. Student Account
+  {
+    id: 'usr-stf-priya',
+    username: 'priya9092335829',
+    staffId: 'CSK-DDG-002',
+    email: 'priya9092335829@gmail.com',
+    password: 'staff123',
+    role: 'staff',
+    name: 'S.Priya',
+    phone: '6385277043',
+    jobRole: 'telecalling',
+    qualification: 'B.sc.statistics',
+    designation: 'Telecaller',
+    createdAt: '2026-12-25',
+    branchId: 'dadagapatty',
+    branchName: 'CSK Academy - Dadagapatty, Salem'
+  },
+  {
+    id: 'usr-stf-logeshwaran',
+    username: 'logulogesh18001',
+    staffId: 'INF-NBS-003',
+    email: 'logulogesh18001@gmail.com',
+    password: 'staff123',
+    role: 'staff',
+    name: 'Logeshwaran B',
+    phone: '6381661974',
+    jobRole: 'teaching',
+    qualification: 'Diploma',
+    designation: 'Trainer',
+    createdAt: '2026-12-25',
+    branchId: 'new_bus_stand',
+    branchName: 'InfoSpark Innovation Pvt Ltd - New Bus Stand, Salem'
+  },
+  {
+    id: 'usr-stf-sowndharya',
+    username: 'sowndharyaguna23',
+    staffId: 'CSK-AMP-001',
+    email: 'sowndharyaguna23@gmail.com',
+    password: 'staff123',
+    role: 'staff',
+    name: 'Sowndharya',
+    phone: '9790022039',
+    jobRole: 'telecalling',
+    qualification: 'B.A. Tamil',
+    designation: 'Telecaller',
+    createdAt: '2026-12-25',
+    branchId: 'ammapet',
+    branchName: 'CSK Academy - Ammapet, Salem'
+  },
+  {
+    id: 'usr-stf-sonali',
+    username: 'sonalithiyagarajan',
+    staffId: 'INF-NBS-004',
+    email: 'sonalithiyagarajan@gmail.com',
+    password: 'staff123',
+    role: 'staff',
+    name: 'SONALI T',
+    phone: '6373704683',
+    jobRole: 'telecalling',
+    qualification: 'MCA',
+    designation: 'Telecaller',
+    createdAt: '2026-12-25',
+    branchId: 'new_bus_stand',
+    branchName: 'InfoSpark Innovation Pvt Ltd - New Bus Stand, Salem'
+  },
+
+  // ==========================================================
+  // STUDENTS
+  // ==========================================================
   {
     id: 'usr-stu-1',
     username: 'student',
@@ -336,13 +596,13 @@ const INITIAL_USERS: UserProfile[] = [
     pendingFees: 15000,
     feeStatus: 'partial',
     lastPaymentMode: 'upi',
-    lastPaymentCollectedBy: 'Kavitha R',
+    lastPaymentCollectedBy: 'Lavanya. S',
     paymentHistory: [
       {
         id: 'pay-seed-1',
         amount: 15000,
         paymentMode: 'upi',
-        collectedBy: 'Kavitha R',
+        collectedBy: 'Lavanya. S',
         date: '2026-03-01',
         time: '10:30 AM',
         notes: 'UPI Ref: 602345678912',
@@ -352,150 +612,15 @@ const INITIAL_USERS: UserProfile[] = [
   }
 ];
 
-// Initial realistic staff attendance records for demo/testing
-const INITIAL_STAFF_ATTENDANCE: StaffAttendance[] = [
-  {
-    id: 'att-nov-10',
-    staffId: 'usr-stf-1',
-    staffName: 'Kavitha R',
-    branchId: 'dadagapatty',
-    date: '2026-11-10',
-    loginTime: '09:15 AM',
-    logoutTime: '06:20 PM',
-    totalHours: '9h 05m',
-    status: 'present',
-    timestamp: 1794292800000
-  },
-  {
-    id: 'att-nov-09',
-    staffId: 'usr-stf-1',
-    staffName: 'Kavitha R',
-    branchId: 'dadagapatty',
-    date: '2026-11-09',
-    loginTime: '09:12 AM',
-    logoutTime: '05:00 PM',
-    totalHours: '7h 48m',
-    status: 'present',
-    hasPermission: true,
-    permissionHours: 1.5,
-    permissionReason: 'Personal family emergency (1.5 hrs early exit)',
-    timestamp: 1794206400000
-  },
-  {
-    id: 'att-nov-07',
-    staffId: 'usr-stf-1',
-    staffName: 'Kavitha R',
-    branchId: 'dadagapatty',
-    date: '2026-11-07',
-    loginTime: '09:30 AM',
-    logoutTime: '04:30 PM',
-    totalHours: '7h 00m',
-    status: 'present',
-    timestamp: 1794033600000
-  },
-  {
-    id: 'att-nov-06',
-    staffId: 'usr-stf-1',
-    staffName: 'Kavitha R',
-    branchId: 'dadagapatty',
-    date: '2026-11-06',
-    loginTime: '09:20 AM',
-    logoutTime: '06:30 PM',
-    totalHours: '9h 10m',
-    status: 'present',
-    timestamp: 1793947200000
-  },
-  {
-    id: 'att-nov-05',
-    staffId: 'usr-stf-1',
-    staffName: 'Kavitha R',
-    branchId: 'dadagapatty',
-    date: '2026-11-05',
-    loginTime: '09:10 AM',
-    logoutTime: '06:15 PM',
-    totalHours: '9h 05m',
-    status: 'present',
-    timestamp: 1793860800000
-  },
-  {
-    id: 'att-nov-04',
-    staffId: 'usr-stf-1',
-    staffName: 'Kavitha R',
-    branchId: 'dadagapatty',
-    date: '2026-11-04',
-    loginTime: '10:30 AM',
-    logoutTime: '06:30 PM',
-    totalHours: '8h 00m',
-    status: 'present',
-    hasPermission: true,
-    permissionHours: 1.5,
-    permissionReason: 'Bank work - Educational certificate verification (1.5 hrs late entry)',
-    timestamp: 1793774400000
-  },
-  {
-    id: 'att-nov-03',
-    staffId: 'usr-stf-1',
-    staffName: 'Kavitha R',
-    branchId: 'dadagapatty',
-    date: '2026-11-03',
-    loginTime: '09:18 AM',
-    logoutTime: '06:22 PM',
-    totalHours: '9h 04m',
-    status: 'present',
-    timestamp: 1793688000000
-  },
-  {
-    id: 'att-nov-02',
-    staffId: 'usr-stf-1',
-    staffName: 'Kavitha R',
-    branchId: 'dadagapatty',
-    date: '2026-11-02',
-    loginTime: '09:15 AM',
-    logoutTime: '06:18 PM',
-    totalHours: '9h 03m',
-    status: 'present',
-    timestamp: 1793601600000
-  }
-];
+// Clean attendance/leave/permission logs (legacy demo staff records removed)
+const INITIAL_STAFF_ATTENDANCE: StaffAttendance[] = [];
 
 const INITIAL_STAFF_PERMISSIONS: StaffPermission[] = [
-  {
-    id: 'perm-1',
-    staffId: 'usr-stf-1',
-    staffName: 'Kavitha R',
-    userRole: 'staff',
-    branchId: 'dadagapatty',
-    date: '2026-11-04',
-    permissionType: 'morning_late',
-    startTime: '09:00 AM',
-    endTime: '10:30 AM',
-    durationHours: 1.5,
-    reason: 'Bank work - Educational certificate verification',
-    status: 'approved',
-    approvedBy: 'Branch Manager (Suresh K)',
-    timestamp: 1793774400000
-  },
-  {
-    id: 'perm-2',
-    staffId: 'usr-stf-1',
-    staffName: 'Kavitha R',
-    userRole: 'staff',
-    branchId: 'dadagapatty',
-    date: '2026-11-09',
-    permissionType: 'evening_early',
-    startTime: '05:00 PM',
-    endTime: '06:30 PM',
-    durationHours: 1.5,
-    reason: 'Personal family emergency',
-    status: 'approved',
-    approvedBy: 'Branch Manager (Ramesh Kumar)',
-    timestamp: 1794206400000
-  },
   {
     id: 'perm-3',
     staffId: 'usr-mgr-1',
     staffName: 'Ramesh Kumar',
-    userRole: 'manager',
+    userRole: 'branch_manager',
     branchId: 'dadagapatty',
     date: '2026-11-06',
     permissionType: 'mid_day',
@@ -511,7 +636,7 @@ const INITIAL_STAFF_PERMISSIONS: StaffPermission[] = [
     id: 'perm-4',
     staffId: 'usr-mgr-2',
     staffName: 'Suresh K',
-    userRole: 'manager',
+    userRole: 'branch_manager',
     branchId: 'kondalampatty',
     date: '2026-11-11',
     permissionType: 'morning_late',
@@ -526,26 +651,10 @@ const INITIAL_STAFF_PERMISSIONS: StaffPermission[] = [
 
 const INITIAL_LEAVE_REQUESTS: LeaveRequest[] = [
   {
-    id: 'leave-1',
-    userId: 'usr-stf-1',
-    userName: 'Kavitha R',
-    userRole: 'staff',
-    branchId: 'dadagapatty',
-    leaveType: 'sick',
-    startDate: '2026-10-18',
-    endDate: '2026-10-18',
-    totalDays: 1,
-    reason: 'Viral fever and doctor consultation',
-    status: 'approved',
-    approvedBy: 'Branch Manager (Ramesh Kumar)',
-    appliedOn: '2026-10-17',
-    timestamp: 1792305600000
-  },
-  {
     id: 'leave-2',
     userId: 'usr-mgr-1',
     userName: 'Ramesh Kumar',
-    userRole: 'manager',
+    userRole: 'branch_manager',
     branchId: 'dadagapatty',
     leaveType: 'planned',
     startDate: '2026-11-20',
@@ -557,25 +666,10 @@ const INITIAL_LEAVE_REQUESTS: LeaveRequest[] = [
     timestamp: 1794206400000
   },
   {
-    id: 'leave-3',
-    userId: 'usr-stf-1',
-    userName: 'Kavitha R',
-    userRole: 'staff',
-    branchId: 'dadagapatty',
-    leaveType: 'casual',
-    startDate: '2026-11-14',
-    endDate: '2026-11-14',
-    totalDays: 1,
-    reason: 'Attending Regional AI & Python Developers Conference',
-    status: 'pending',
-    appliedOn: '2026-11-09',
-    timestamp: 1794206400000
-  },
-  {
     id: 'leave-4',
     userId: 'usr-mgr-2',
     userName: 'Suresh K',
-    userRole: 'manager',
+    userRole: 'branch_manager',
     branchId: 'kondalampatty',
     leaveType: 'casual',
     startDate: '2026-11-12',
@@ -607,8 +701,8 @@ const INITIAL_LEADS: Lead[] = [
     source: 'instagram_meta',
     status: 'follow_up',
     priority: 'hot',
-    assignedToStaffId: 'usr-stf-3',
-    assignedToStaffName: 'Kavitha Rajan',
+    assignedToStaffId: 'usr-stf-priya',
+    assignedToStaffName: 'S.Priya',
     nextFollowUpDate: '2026-11-27', // Today!
     nextFollowUpTime: '02:30 PM',
     notes: 'Very interested in AI & Machine Learning. Inquired about weekend batch fees & placement support.',
@@ -618,7 +712,7 @@ const INITIAL_LEADS: Lead[] = [
         date: '2026-11-24',
         time: '11:00 AM',
         remarks: 'Introduced curriculum and syllabus. Candidate requested syllabus brochure via WhatsApp.',
-        counselorName: 'Kavitha Rajan',
+        counselorName: 'S.Priya',
         status: 'completed',
         timestamp: 1794210000000
       }
@@ -638,8 +732,8 @@ const INITIAL_LEADS: Lead[] = [
     source: 'walk_in',
     status: 'counseling',
     priority: 'hot',
-    assignedToStaffId: 'usr-stf-3',
-    assignedToStaffName: 'Kavitha Rajan',
+    assignedToStaffId: 'usr-stf-aswini',
+    assignedToStaffName: 'Aswini G.V',
     nextFollowUpDate: '2026-11-27', // Today!
     nextFollowUpTime: '04:30 PM',
     notes: 'Visited Salem Junction campus directly. Liked the practical lab facility. Visiting with father for registration.',
@@ -649,7 +743,7 @@ const INITIAL_LEADS: Lead[] = [
         date: '2026-11-25',
         time: '03:15 PM',
         remarks: 'Direct counseling done. Demonstrated sample live project built by previous batch students.',
-        counselorName: 'Kavitha Rajan',
+        counselorName: 'Aswini G.V',
         status: 'completed',
         timestamp: 1794296400000
       }
@@ -669,8 +763,8 @@ const INITIAL_LEADS: Lead[] = [
     source: 'phone_enquiry',
     status: 'contacted',
     priority: 'warm',
-    assignedToStaffId: 'usr-stf-4',
-    assignedToStaffName: 'Deepak Sundaram',
+    assignedToStaffId: 'usr-stf-sowndharya',
+    assignedToStaffName: 'Sowndharya',
     nextFollowUpDate: '2026-11-25', // Overdue!
     nextFollowUpTime: '11:30 AM',
     notes: 'Working in Salem private firm. Wants evening 7 PM batch for Python Data Analytics.',
@@ -838,52 +932,9 @@ const INITIAL_EXPENSES: ExpenseRecord[] = [
 ];
 
 // ==========================================
-// INITIAL SALARY SLIPS
+// INITIAL SALARY SLIPS (Clean - ready for real staff payroll entry)
 // ==========================================
-const INITIAL_SALARY_SLIPS: SalarySlip[] = [
-  {
-    id: 'sal-101',
-    staffId: 'usr-stf-1',
-    staffName: 'Priya Dharshini',
-    branchId: 'dadagapatty',
-    month: '2026-10',
-    baseSalary: 28000,
-    allowances: 3000,
-    workingDays: 26,
-    presentDays: 25,
-    paidLeaveDays: 1,
-    unpaidLeaveDays: 0,
-    deductions: 0,
-    netPayable: 31000,
-    status: 'paid',
-    paymentMode: 'bank_transfer',
-    paymentRef: 'NEFT-SAL-10291',
-    disbursedDate: '2026-11-02',
-    disbursedBy: 'Center Admin',
-    timestamp: 1793601600000
-  },
-  {
-    id: 'sal-102',
-    staffId: 'usr-stf-2',
-    staffName: 'Logesh Kannan',
-    branchId: 'dadagapatty',
-    month: '2026-10',
-    baseSalary: 24000,
-    allowances: 2000,
-    workingDays: 26,
-    presentDays: 26,
-    paidLeaveDays: 0,
-    unpaidLeaveDays: 0,
-    deductions: 0,
-    netPayable: 26000,
-    status: 'paid',
-    paymentMode: 'bank_transfer',
-    paymentRef: 'NEFT-SAL-10292',
-    disbursedDate: '2026-11-02',
-    disbursedBy: 'Center Admin',
-    timestamp: 1793601600000
-  }
-];
+const INITIAL_SALARY_SLIPS: SalarySlip[] = [];
 
 // ==========================================
 // INITIAL NOTICES & ANNOUNCEMENTS
@@ -934,6 +985,65 @@ function saveToStorage<T>(key: string, val: T): void {
   } catch (err) {
     console.error('Error saving to storage:', key, err);
   }
+}
+
+function normalizeUsers(rawUsers: UserProfile[]): { users: UserProfile[]; updated: boolean } {
+  let updated = false;
+  // Remove legacy mock staff entries
+  const filtered = rawUsers.filter(u => {
+    if (isLegacyRemovedStaff(u)) {
+      updated = true;
+      return false;
+    }
+    return true;
+  });
+
+  // Migrate legacy branch manager IDs/designations from 'manager' to 'branch_manager'
+  const users = filtered.map(u => {
+    const next = { ...u };
+    if (
+      next.role === 'manager' &&
+      (next.id === 'usr-mgr-1' || next.id === 'usr-mgr-2' || (next.designation && next.designation.toLowerCase().includes('branch manager')))
+    ) {
+      next.role = 'branch_manager';
+      updated = true;
+    }
+    if (next.role === 'admin' && (next.name.includes('Ramesh') || next.name === 'Admin' || next.name !== 'Kalai SK (Admin)')) {
+      next.name = 'Kalai SK (Admin)';
+      updated = true;
+    }
+    if (!next.password) {
+      next.password =
+        next.role === 'admin'
+          ? 'admin123'
+          : next.role === 'branch_manager'
+            ? 'branch123'
+            : next.role === 'admission_officer'
+              ? 'admission123'
+              : `${next.role}123`;
+      updated = true;
+    }
+    if (!next.username) {
+      next.username = next.email ? next.email.split('@')[0].toLowerCase() : next.role;
+      updated = true;
+    }
+    return next;
+  });
+
+  // Ensure all required hierarchy accounts & the 8 real staff members exist
+  INITIAL_USERS.forEach(initUser => {
+    const exists = users.some(
+      u =>
+        u.id === initUser.id ||
+        (u.email && initUser.email && u.email.toLowerCase() === initUser.email.toLowerCase() && u.role === initUser.role)
+    );
+    if (!exists) {
+      users.push({ ...initUser });
+      updated = true;
+    }
+  });
+
+  return { users, updated };
 }
 
 export const dbService = {
@@ -999,32 +1109,8 @@ export const dbService = {
 
   // USERS
   getUsers(branchId?: BranchId | 'all'): UserProfile[] {
-    let users = loadFromStorage<UserProfile[]>(KEY_USERS, INITIAL_USERS);
-    let updated = false;
-
-    // Ensure all 4 initial accounts (Admin, Manager, Staff, Student) are always available
-    INITIAL_USERS.forEach(initUser => {
-      const exists = users.some(u => u.id === initUser.id || (u.role === initUser.role && u.email === initUser.email));
-      if (!exists) {
-        users.push(initUser);
-        updated = true;
-      }
-    });
-
-    users.forEach(u => {
-      if (u.role === 'admin' && (u.name.includes('Ramesh') || u.name === 'Admin' || u.name !== 'Kalai SK (Admin)')) {
-        u.name = 'Kalai SK (Admin)';
-        updated = true;
-      }
-      if (!u.password) {
-        u.password = u.role === 'admin' ? 'admin123' : `${u.role}123`;
-        updated = true;
-      }
-      if (!u.username) {
-        u.username = u.role;
-        updated = true;
-      }
-    });
+    const rawUsers = loadFromStorage<UserProfile[]>(KEY_USERS, INITIAL_USERS);
+    const { users, updated } = normalizeUsers(rawUsers);
 
     if (updated) {
       saveToStorage(KEY_USERS, users);
@@ -1039,12 +1125,34 @@ export const dbService = {
     return this.getUsers().find(u => u.id === id);
   },
 
-  getManagerList(branchId?: BranchId | 'all'): UserProfile[] {
+  getAdminList(branchId?: BranchId | 'all'): UserProfile[] {
+    return this.getUsers(branchId).filter(u => u.role === 'admin');
+  },
+
+  getGeneralManagerList(branchId?: BranchId | 'all'): UserProfile[] {
     return this.getUsers(branchId).filter(u => u.role === 'manager');
+  },
+
+  getBranchManagerList(branchId?: BranchId | 'all'): UserProfile[] {
+    return this.getUsers(branchId).filter(u => u.role === 'branch_manager');
+  },
+
+  getAdmissionOfficerList(branchId?: BranchId | 'all'): UserProfile[] {
+    return this.getUsers(branchId).filter(u => u.role === 'admission_officer');
+  },
+
+  getManagerList(branchId?: BranchId | 'all'): UserProfile[] {
+    return this.getUsers(branchId).filter(u => u.role === 'manager' || u.role === 'branch_manager');
   },
 
   getStaffList(branchId?: BranchId | 'all'): UserProfile[] {
     return this.getUsers(branchId).filter(u => u.role === 'staff');
+  },
+
+  getTelecallerList(branchId?: BranchId | 'all'): UserProfile[] {
+    return this.getUsers(branchId).filter(
+      u => u.role === 'staff' && (u.jobRole === 'telecalling' || u.jobRole === 'both')
+    );
   },
 
   getStudentList(branchId?: BranchId | 'all'): UserProfile[] {
@@ -1060,7 +1168,14 @@ export const dbService = {
     }
     // Auto attach password & username if missing
     if (!user.password) {
-      user.password = user.role === 'admin' ? 'admin123' : `${user.role}123`;
+      user.password =
+        user.role === 'admin'
+          ? 'admin123'
+          : user.role === 'branch_manager'
+            ? 'branch123'
+            : user.role === 'admission_officer'
+              ? 'admission123'
+              : `${user.role}123`;
     }
     if (!user.username) {
       user.username = (user.email ? user.email.split('@')[0] : user.role).toLowerCase();
@@ -1078,6 +1193,7 @@ export const dbService = {
   deleteUser(userId: string): void {
     const users = loadFromStorage<UserProfile[]>(KEY_USERS, INITIAL_USERS).filter(u => u.id !== userId);
     saveToStorage(KEY_USERS, users);
+    deleteDocumentFromCloud('users', userId);
   },
 
   // CHANGE PASSWORD (From Login / Register Tab)
@@ -1113,7 +1229,15 @@ export const dbService = {
 
     // If oldPassword provided, verify it
     if (oldPassword && oldPassword.trim()) {
-      const validOld = [targetUser.password, 'admin123', `${targetUser.role}123`].filter(Boolean) as string[];
+      const validOld = [
+        targetUser.password,
+        'admin123',
+        targetUser.role === 'branch_manager'
+          ? 'branch123'
+          : targetUser.role === 'admission_officer'
+            ? 'admission123'
+            : `${targetUser.role}123`
+      ].filter(Boolean) as string[];
       const oldMatches = validOld.some(p => p.toLowerCase() === oldPassword.trim().toLowerCase());
       if (!oldMatches) {
         return { success: false, message: 'Current password is incorrect. Please re-enter your current password.' };
@@ -1222,7 +1346,12 @@ export const dbService = {
     return list.find(a => a.staffId === staffId);
   },
 
-  staffCheckIn(staffId: string, staffName: string, branchId?: BranchId): StaffAttendance {
+  staffCheckIn(
+    staffId: string,
+    staffName: string,
+    branchId?: BranchId,
+    options?: { location?: AttendanceLocation; selfie?: string }
+  ): StaffAttendance {
     const today = getTodayDate();
     const nowTime = getCurrentTime();
     const list = loadFromStorage<StaffAttendance[]>(KEY_STAFF_ATTENDANCE, INITIAL_STAFF_ATTENDANCE);
@@ -1243,6 +1372,8 @@ export const dbService = {
       date: today,
       loginTime: nowTime,
       status: 'present',
+      checkInLocation: options?.location,
+      checkInSelfie: options?.selfie,
       timestamp: Date.now()
     };
 
@@ -1252,7 +1383,10 @@ export const dbService = {
     return newRecord;
   },
 
-  staffCheckOut(staffId: string): StaffAttendance | null {
+  staffCheckOut(
+    staffId: string,
+    options?: { location?: AttendanceLocation; selfie?: string }
+  ): StaffAttendance | null {
     const today = getTodayDate();
     const nowTime = getCurrentTime();
     const list = loadFromStorage<StaffAttendance[]>(KEY_STAFF_ATTENDANCE, INITIAL_STAFF_ATTENDANCE);
@@ -1261,6 +1395,8 @@ export const dbService = {
 
     existing.logoutTime = nowTime;
     existing.totalHours = calculateShiftHours(existing.loginTime, nowTime);
+    if (options?.location) existing.checkOutLocation = options.location;
+    if (options?.selfie) existing.checkOutSelfie = options.selfie;
     saveToStorage(KEY_STAFF_ATTENDANCE, list);
     syncDocumentToCloud('staff_attendance', existing.id, existing);
     return existing;
@@ -1317,7 +1453,7 @@ export const dbService = {
   },
 
   // STAFF & MANAGER PERMISSIONS
-  getStaffPermissions(staffId?: string, month?: string, branchId?: BranchId | 'all', role?: 'staff' | 'manager' | 'all'): StaffPermission[] {
+  getStaffPermissions(staffId?: string, month?: string, branchId?: BranchId | 'all', role?: EmployeeRole | 'managers_all' | 'all'): StaffPermission[] {
     let list = loadFromStorage<StaffPermission[]>(KEY_STAFF_PERMISSIONS, INITIAL_STAFF_PERMISSIONS);
     let dirty = false;
     list = list.map(p => {
@@ -1346,9 +1482,10 @@ export const dbService = {
     }
     if (role && role !== 'all') {
       list = list.filter(p => {
-        if (p.userRole) return p.userRole === role;
         const u = this.getUserById(p.staffId);
-        return u?.role === role;
+        const effRole = p.userRole || u?.role;
+        if (role === 'managers_all') return effRole === 'manager' || effRole === 'branch_manager';
+        return effRole === role;
       });
     }
     return list;
@@ -1357,10 +1494,18 @@ export const dbService = {
   addStaffPermission(perm: Omit<StaffPermission, 'id' | 'timestamp'>): StaffPermission {
     const list = loadFromStorage<StaffPermission[]>(KEY_STAFF_PERMISSIONS, INITIAL_STAFF_PERMISSIONS);
     const user = this.getUserById(perm.staffId);
-    const resolvedRole = perm.userRole || (user?.role === 'manager' ? 'manager' : 'staff');
+    const resolvedRole: EmployeeRole =
+      perm.userRole ||
+      (user?.role === 'manager'
+        ? 'manager'
+        : user?.role === 'branch_manager'
+          ? 'branch_manager'
+          : user?.role === 'admission_officer'
+            ? 'admission_officer'
+            : 'staff');
     const newRecord: StaffPermission = {
       ...perm,
-      userRole: resolvedRole as 'staff' | 'manager',
+      userRole: resolvedRole,
       id: 'perm-' + Date.now(),
       timestamp: Date.now()
     };
@@ -1395,8 +1540,8 @@ export const dbService = {
     return existing;
   },
 
-  // STAFF & MANAGER LEAVES
-  getLeaves(userId?: string, branchId?: BranchId | 'all', month?: string, role?: 'staff' | 'manager' | 'all'): LeaveRequest[] {
+  // STAFF, BRANCH MANAGER & MANAGER LEAVES
+  getLeaves(userId?: string, branchId?: BranchId | 'all', month?: string, role?: EmployeeRole | 'managers_all' | 'all'): LeaveRequest[] {
     let list = loadFromStorage<LeaveRequest[]>(KEY_LEAVE_REQUESTS, INITIAL_LEAVE_REQUESTS);
     let dirty = false;
     list = list.map(l => {
@@ -1424,7 +1569,10 @@ export const dbService = {
       });
     }
     if (role && role !== 'all') {
-      list = list.filter(l => l.userRole === role);
+      list = list.filter(l => {
+        if (role === 'managers_all') return l.userRole === 'manager' || l.userRole === 'branch_manager';
+        return l.userRole === role;
+      });
     }
     return list;
   },
@@ -1432,10 +1580,18 @@ export const dbService = {
   addLeave(leave: Omit<LeaveRequest, 'id' | 'timestamp' | 'appliedOn'>): LeaveRequest {
     const list = loadFromStorage<LeaveRequest[]>(KEY_LEAVE_REQUESTS, INITIAL_LEAVE_REQUESTS);
     const user = this.getUserById(leave.userId);
-    const resolvedRole = leave.userRole || (user?.role === 'manager' ? 'manager' : 'staff');
+    const resolvedRole: EmployeeRole =
+      leave.userRole ||
+      (user?.role === 'manager'
+        ? 'manager'
+        : user?.role === 'branch_manager'
+          ? 'branch_manager'
+          : user?.role === 'admission_officer'
+            ? 'admission_officer'
+            : 'staff');
     const newRecord: LeaveRequest = {
       ...leave,
-      userRole: resolvedRole as 'staff' | 'manager',
+      userRole: resolvedRole,
       id: 'leave-' + Date.now(),
       appliedOn: getTodayDate(),
       timestamp: Date.now()
@@ -1698,7 +1854,20 @@ export const dbService = {
     try {
       const cloudUsers = await fetchCollectionFromCloud('users');
       if (cloudUsers && cloudUsers.length > 0) {
-        saveToStorage(KEY_USERS, cloudUsers);
+        // Remove legacy mock staff documents from Firestore & merge the 8 real staff + hierarchy users
+        const legacyDocs = (cloudUsers as UserProfile[]).filter(u => isLegacyRemovedStaff(u));
+        for (const oldDoc of legacyDocs) {
+          deleteDocumentFromCloud('users', oldDoc.id);
+        }
+        const { users: normalized, updated } = normalizeUsers(cloudUsers as UserProfile[]);
+        saveToStorage(KEY_USERS, normalized);
+        if (updated) {
+          for (const u of normalized) {
+            if (INITIAL_USERS.some(init => init.id === u.id) || u.role === 'branch_manager' || u.role === 'manager') {
+              syncDocumentToCloud('users', u.id, u);
+            }
+          }
+        }
       } else {
         // First-time cloud setup: Seed users up to Firestore so all phones get them
         const localUsers = this.getUsers();
@@ -2214,7 +2383,7 @@ export const dbService = {
     const allowances = 2000;
 
     // Count present days and unpaid leaves from attendance and leaves records
-    const attendance = this.getStaffAttendance(staffId, month);
+    const attendance = this.getStaffAttendance(undefined, user.branchId, month).filter(a => a.staffId === staffId);
     const presentCount = attendance.filter(a => a.status === 'present').length;
     const halfDayCount = attendance.filter(a => a.status === 'half_day').length;
 
@@ -2367,7 +2536,8 @@ export const dbService = {
   initCloudListeners(): () => void {
     const unsubUsers = subscribeToCloudCollection('users', (cloudUsers) => {
       if (cloudUsers && cloudUsers.length > 0) {
-        localStorage.setItem(KEY_USERS, JSON.stringify(cloudUsers));
+        const { users: normalized } = normalizeUsers(cloudUsers as UserProfile[]);
+        localStorage.setItem(KEY_USERS, JSON.stringify(normalized));
         window.dispatchEvent(new Event('educenter-db-change'));
       }
     });

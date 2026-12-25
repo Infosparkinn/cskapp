@@ -83,8 +83,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (found) {
         setCurrentUser(found);
         localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(found));
-        if ((found.role === 'staff' || found.role === 'manager') && found.branchId) {
+        if ((found.role === 'staff' || found.role === 'branch_manager') && found.branchId) {
           setCurrentBranch(found.branchId);
+        } else if (found.role === 'admin' || found.role === 'manager' || found.role === 'admission_officer') {
+          setCurrentBranch('all');
         }
       }
     } else {
@@ -96,8 +98,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (parsed && parsed.id) {
             setCurrentUser(parsed);
             localStorage.setItem(CURRENT_USER_ID_KEY, parsed.id);
-            if ((parsed.role === 'staff' || parsed.role === 'manager') && parsed.branchId) {
+            if ((parsed.role === 'staff' || parsed.role === 'branch_manager') && parsed.branchId) {
               setCurrentBranch(parsed.branchId);
+            } else if (parsed.role === 'admin' || parsed.role === 'manager') {
+              setCurrentBranch('all');
             }
           }
         } catch {}
@@ -138,7 +142,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const validPasswords = [
       match.password,
       'admin123',
-      `${match.role}123`
+      match.role === 'branch_manager'
+        ? 'branch123'
+        : match.role === 'admission_officer'
+          ? 'admission123'
+          : `${match.role}123`
     ].filter(Boolean) as string[];
 
     const passwordMatches = validPasswords.some(p => p.toLowerCase() === cleanPass.toLowerCase());
@@ -152,8 +160,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.setItem(CURRENT_USER_ID_KEY, match.id);
     localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(match));
 
-    if ((match.role === 'staff' || match.role === 'manager') && match.branchId) {
+    if ((match.role === 'staff' || match.role === 'branch_manager') && match.branchId) {
       setCurrentBranch(match.branchId);
+    } else if (match.role === 'admin' || match.role === 'manager') {
+      setCurrentBranch('all');
     }
     return true;
   };
@@ -165,8 +175,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setCurrentUser(match);
       localStorage.setItem(CURRENT_USER_ID_KEY, match.id);
       localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(match));
-      if ((match.role === 'staff' || match.role === 'manager') && match.branchId) {
+      if ((match.role === 'staff' || match.role === 'branch_manager') && match.branchId) {
         setCurrentBranch(match.branchId);
+      } else if (match.role === 'admin' || match.role === 'manager') {
+        setCurrentBranch('all');
       }
     }
   };

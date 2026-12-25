@@ -15,7 +15,7 @@ import { dbService, getTodayDate } from '../../services/db';
 import type { CampusNotice, BranchId } from '../../types';
 
 interface NoticeBoardManagerProps {
-  viewerRole: 'admin' | 'manager' | 'staff' | 'student';
+  viewerRole: 'admin' | 'manager' | 'branch_manager' | 'admission_officer' | 'staff' | 'student';
   currentBranchId?: BranchId;
   currentUserName?: string;
 }
@@ -32,7 +32,7 @@ export const NoticeBoardManager: React.FC<NoticeBoardManagerProps> = ({
   const [formTitle, setFormTitle] = useState('');
   const [formContent, setFormContent] = useState('');
   const [formBranch, setFormBranch] = useState<'all' | BranchId>(currentBranchId || 'all');
-  const [formTargetRole, setFormTargetRole] = useState<'all' | 'staff' | 'student' | 'manager'>('all');
+  const [formTargetRole, setFormTargetRole] = useState<'all' | 'staff' | 'student' | 'manager' | 'branch_manager'>('all');
   const [formPriority, setFormPriority] = useState<'info' | 'warning' | 'urgent'>('info');
 
   const [notification, setNotification] = useState<string | null>(null);
@@ -69,7 +69,7 @@ export const NoticeBoardManager: React.FC<NoticeBoardManagerProps> = ({
       branchId: formBranch,
       targetRole: formTargetRole,
       priority: formPriority,
-      postedBy: currentUserName || (viewerRole === 'admin' ? 'Center Admin' : 'Branch Manager'),
+      postedBy: currentUserName || (viewerRole === 'admin' ? 'Center Admin' : viewerRole === 'manager' ? 'Manager' : 'Branch Manager'),
       date: getTodayDate()
     });
 
@@ -113,7 +113,7 @@ export const NoticeBoardManager: React.FC<NoticeBoardManagerProps> = ({
           </p>
         </div>
 
-        {(viewerRole === 'admin' || viewerRole === 'manager') && (
+        {(viewerRole === 'admin' || viewerRole === 'manager' || viewerRole === 'branch_manager' || viewerRole === 'admission_officer') && (
           <button
             onClick={() => setShowAddModal(true)}
             className="py-3 px-5 bg-sky-600 hover:bg-sky-700 text-white font-extrabold rounded-2xl text-xs flex items-center gap-2 shadow-lg shadow-sky-600/30 active:scale-95 transition-all cursor-pointer self-start md:self-auto"
@@ -168,7 +168,7 @@ export const NoticeBoardManager: React.FC<NoticeBoardManagerProps> = ({
                     </span>
                   </div>
 
-                  {(viewerRole === 'admin' || viewerRole === 'manager') && (
+                  {(viewerRole === 'admin' || viewerRole === 'manager' || viewerRole === 'branch_manager' || viewerRole === 'admission_officer') && (
                     <button
                       onClick={() => handleDeleteNotice(notice.id, notice.title)}
                       className="p-1 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
@@ -266,7 +266,8 @@ export const NoticeBoardManager: React.FC<NoticeBoardManagerProps> = ({
                   >
                     <option value="all">All (Everyone)</option>
                     <option value="student">Students Only</option>
-                    <option value="staff">Faculty Staff Only</option>
+                    <option value="staff">Staff Only</option>
+                    <option value="branch_manager">Branch Managers Only</option>
                     <option value="manager">Managers Only</option>
                   </select>
                 </div>

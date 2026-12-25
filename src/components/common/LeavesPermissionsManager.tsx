@@ -20,11 +20,11 @@ import {
   Sparkles,
   CheckCheck
 } from 'lucide-react';
-import { dbService, getTodayDate, BRANCHES, downloadCSV } from '../../services/db';
-import type { BranchId, LeaveRequest, LeaveType, StaffPermission, StaffPermissionType } from '../../types';
+import { dbService, getTodayDate, BRANCHES, downloadCSV, getRoleLabel } from '../../services/db';
+import type { BranchId, EmployeeRole, LeaveRequest, LeaveType, StaffPermission, StaffPermissionType } from '../../types';
 
 interface LeavesPermissionsManagerProps {
-  viewerRole: 'admin' | 'manager';
+  viewerRole: 'admin' | 'manager' | 'branch_manager';
   managerBranchId?: BranchId;
   currentUserId?: string;
   currentUserName?: string;
@@ -36,19 +36,18 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
   currentUserId,
   currentUserName
 }) => {
+  const isAnyManager = viewerRole === 'manager' || viewerRole === 'branch_manager';
   const currentMonth = getTodayDate().substring(0, 7);
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
   const [selectedBranch, setSelectedBranch] = useState<BranchId | 'all'>(
-    viewerRole === 'manager' && managerBranchId ? managerBranchId : 'all'
+    viewerRole === 'branch_manager' && managerBranchId ? managerBranchId : 'all'
   );
-  const [selectedRole, setSelectedRole] = useState<'all' | 'staff' | 'manager'>('all');
+  const [selectedRole, setSelectedRole] = useState<'all' | EmployeeRole>('all');
   const [selectedStatus, setSelectedStatus] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
   const [activeTab, setActiveTab] = useState<'leaves' | 'permissions'>('leaves');
 
-  // Manager specific sub-mode: My requests vs Branch Staff requests
-  const [managerViewMode, setManagerViewMode] = useState<'staff_requests' | 'my_requests'>(
-    viewerRole === 'manager' ? 'staff_requests' : 'staff_requests'
-  );
+  // Manager / Branch Manager specific sub-mode: My requests vs Team requests
+  const [managerViewMode, setManagerViewMode] = useState<'staff_requests' | 'my_requests'>('staff_requests');
 
   // Modals state
   const [showLeaveModal, setShowLeaveModal] = useState(false);
@@ -77,23 +76,29 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
   const [permissionsList, setPermissionsList] = useState<StaffPermission[]>([]);
 
   const loadData = () => {
-    // If manager is viewing "My requests", filter strictly by currentUserId
-    const filterUserId = (viewerRole === 'manager' && managerViewMode === 'my_requests') 
+    // If manager/branch_manager is viewing "My requests", filter strictly by currentUserId
+    const filterUserId = (isAnyManager && managerViewMode === 'my_requests') 
       ? currentUserId 
       : undefined;
 
-    const filterBranch = (viewerRole === 'manager' && managerViewMode === 'staff_requests') 
+    const filterBranch = (viewerRole === 'branch_manager' && managerViewMode === 'staff_requests') 
       ? (managerBranchId || selectedBranch) 
-      : (viewerRole === 'admin' ? selectedBranch : undefined);
+      : (viewerRole === 'admin' || viewerRole === 'manager' ? selectedBranch : undefined);
 
-    const filterRole = (viewerRole === 'manager' && managerViewMode === 'staff_requests')
+    const filterRole: EmployeeRole | 'all' = (viewerRole === 'branch_manager' && managerViewMode === 'staff_requests')
       ? 'staff'
-      : (viewerRole === 'manager' && managerViewMode === 'my_requests')
-        ? 'manager'
+      : (isAnyManager && managerViewMode === 'my_requests')
+        ? viewerRole
         : selectedRole;
 
     let leaves = dbService.getLeaves(filterUserId, filterBranch, selectedMonth !== 'all' ? selectedMonth : undefined, filterRole);
     let perms = dbService.getStaffPermissions(filterUserId, selectedMonth !== 'all' ? selectedMonth : undefined, filterBranch, filterRole);
+
+    if (viewerRole === 'manager' && managerViewMode === 'staff_requests') {
+      // General Manager approves Branch Managers & Staff across branches
+      leaves = leaves.filter(l => l.userRole === 'branch_manager' || l.userRole === 'staff');
+      perms = perms.filter(p => p.userRole === 'branch_manager' || p.userRole === 'staff');
+    }
 
     if (selectedStatus !== 'all') {
       leaves = leaves.filter(l => l.status === selectedStatus);
@@ -114,71 +119,72 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
     return () => window.removeEventListener('educenter-db-change', handleDbChange);
   }, [selectedMonth, selectedBranch, selectedRole, selectedStatus, managerViewMode]);
 
-  // List of all staff and managers for dropdowns
-  const allUsers = dbService.getUsers().filter(u => u.role === 'staff' || u.role === 'manager');
-  const selectableUsers = viewerRole === 'manager' 
+  // List of all managers, branch managers, and staff for dropdowns
+  const allUsers = dbService.getUsers().filter(u => u.role === 'staff' || u.role === 'branch_manager' || u.role === 'manager');
+  const selectableUsers = viewerRole === 'branch_manager' 
     ? allUsers.filter(u => u.branchId === managerBranchId || u.id === currentUserId)
-    : allUsers;
+    : viewerRole === 'manager'
+      ? allUsers.filter(u => u.role !== 'manager' || u.id === currentUserId)
+      : allUsers;
 
-  // Approval check:
-  // - Admin only can approve/reject for branch managers
-  // - For staff, both branch manager and admin can approve
-  const canApprove = (targetRole?: 'staff' | 'manager') => {
-    if (targetRole === 'manager') {
-      return viewerRole === 'admin';
-    }
-    return viewerRole === 'admin' || viewerRole === 'manager';
+  // Hierarchy approval rule:
+  // Admins -> approves Manager, Branch Manager, Staff
+  // Manager -> approves Branch Manager, Staff
+  // Branch Manager -> approves Staff
+  const canApprove = (targetRole?: EmployeeRole) => {
+    if (viewerRole === 'admin') return true;
+    if (viewerRole === 'manager') return targetRole === 'branch_manager' || targetRole === 'staff';
+    return targetRole === 'staff';
   };
 
-  // Approve / Reject Handlers
-  // Rule: Admin only can approve for branch manager; For staff, both manager and admin can approve.
-  // Rule: Remove "(Anand)" when approved by admin -> always "Center Admin"
-  const handleApproveLeave = (id: string, targetRole?: 'staff' | 'manager') => {
-    if (targetRole === 'manager' && viewerRole !== 'admin') {
-      alert('Branch Manager leave requests can only be approved by the Center Admin.');
+  const getApproverLabel = () => {
+    if (viewerRole === 'admin') return 'Center Admin';
+    if (viewerRole === 'manager') return 'Manager';
+    return 'Branch Manager';
+  };
+
+  const handleApproveLeave = (id: string, targetRole?: EmployeeRole) => {
+    if (!canApprove(targetRole)) {
+      alert('This leave request can only be approved by a higher role in the hierarchy.');
       return;
     }
-    const approverText = viewerRole === 'admin' ? 'Center Admin' : 'Branch Manager';
-    dbService.updateLeaveStatus(id, 'approved', approverText);
+    dbService.updateLeaveStatus(id, 'approved', getApproverLabel());
     setActionSuccess('Leave request approved successfully!');
     loadData();
     window.dispatchEvent(new Event('educenter-db-change'));
     setTimeout(() => setActionSuccess(null), 3000);
   };
 
-  const handleRejectLeave = (id: string, targetRole?: 'staff' | 'manager') => {
-    if (targetRole === 'manager' && viewerRole !== 'admin') {
-      alert('Branch Manager leave requests can only be rejected by the Center Admin.');
+  const handleRejectLeave = (id: string, targetRole?: EmployeeRole) => {
+    if (!canApprove(targetRole)) {
+      alert('This leave request can only be rejected by a higher role in the hierarchy.');
       return;
     }
-    const approverText = viewerRole === 'admin' ? 'Center Admin' : 'Branch Manager';
-    dbService.updateLeaveStatus(id, 'rejected', approverText);
+    dbService.updateLeaveStatus(id, 'rejected', getApproverLabel());
     setActionSuccess('Leave request marked as rejected.');
     loadData();
     window.dispatchEvent(new Event('educenter-db-change'));
     setTimeout(() => setActionSuccess(null), 3000);
   };
 
-  const handleApprovePerm = (id: string, targetRole?: 'staff' | 'manager') => {
-    if (targetRole === 'manager' && viewerRole !== 'admin') {
-      alert('Branch Manager permission requests can only be approved by the Center Admin.');
+  const handleApprovePerm = (id: string, targetRole?: EmployeeRole) => {
+    if (!canApprove(targetRole)) {
+      alert('This permission request can only be approved by a higher role in the hierarchy.');
       return;
     }
-    const approverText = viewerRole === 'admin' ? 'Center Admin' : 'Branch Manager';
-    dbService.updateStaffPermissionStatus(id, 'approved', approverText);
+    dbService.updateStaffPermissionStatus(id, 'approved', getApproverLabel());
     setActionSuccess('Permission approved successfully!');
     loadData();
     window.dispatchEvent(new Event('educenter-db-change'));
     setTimeout(() => setActionSuccess(null), 3000);
   };
 
-  const handleRejectPerm = (id: string, targetRole?: 'staff' | 'manager') => {
-    if (targetRole === 'manager' && viewerRole !== 'admin') {
-      alert('Branch Manager permission requests can only be rejected by the Center Admin.');
+  const handleRejectPerm = (id: string, targetRole?: EmployeeRole) => {
+    if (!canApprove(targetRole)) {
+      alert('This permission request can only be rejected by a higher role in the hierarchy.');
       return;
     }
-    const approverText = viewerRole === 'admin' ? 'Center Admin' : 'Branch Manager';
-    dbService.updateStaffPermissionStatus(id, 'rejected', approverText);
+    dbService.updateStaffPermissionStatus(id, 'rejected', getApproverLabel());
     setActionSuccess('Permission marked as rejected.');
     loadData();
     window.dispatchEvent(new Event('educenter-db-change'));
@@ -194,15 +200,15 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
       return;
     }
 
-    const isManagerApplicant = targetUser.role === 'manager';
-    // When Admin creates, it is pre-approved by Center Admin. When Manager or Staff applies, it is PENDING!
+    const applicantRole: EmployeeRole =
+      targetUser.role === 'manager' ? 'manager' : targetUser.role === 'branch_manager' ? 'branch_manager' : 'staff';
     const initialStatus = viewerRole === 'admin' ? 'approved' : 'pending';
     const approvedByText = viewerRole === 'admin' ? 'Center Admin' : undefined;
 
     dbService.addLeave({
       userId: targetUser.id,
       userName: targetUser.name,
-      userRole: isManagerApplicant ? 'manager' : 'staff',
+      userRole: applicantRole,
       branchId: targetUser.branchId || managerBranchId,
       leaveType,
       startDate: leaveStartDate,
@@ -214,8 +220,8 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
     });
 
     setActionSuccess(
-      isManagerApplicant && viewerRole === 'manager'
-        ? 'Manager leave request submitted! Awaiting Center Admin approval.'
+      isAnyManager && targetUser.id === currentUserId
+        ? `${getRoleLabel(applicantRole)} leave request submitted! Awaiting senior approval.`
         : `Leave for ${targetUser.name} submitted successfully!`
     );
     setShowLeaveModal(false);
@@ -234,15 +240,15 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
       return;
     }
 
-    const isManagerApplicant = targetUser.role === 'manager';
-    // When Admin creates, it is pre-approved by Center Admin. When Manager or Staff applies, it is PENDING!
+    const applicantRole: EmployeeRole =
+      targetUser.role === 'manager' ? 'manager' : targetUser.role === 'branch_manager' ? 'branch_manager' : 'staff';
     const initialStatus = viewerRole === 'admin' ? 'approved' : 'pending';
     const approvedByText = viewerRole === 'admin' ? 'Center Admin' : undefined;
 
     dbService.addStaffPermission({
       staffId: targetUser.id,
       staffName: targetUser.name,
-      userRole: isManagerApplicant ? 'manager' : 'staff',
+      userRole: applicantRole,
       branchId: targetUser.branchId || managerBranchId,
       date: permDate,
       permissionType: permType,
@@ -255,8 +261,8 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
     });
 
     setActionSuccess(
-      isManagerApplicant && viewerRole === 'manager'
-        ? 'Manager permission request submitted! Awaiting Center Admin approval.'
+      isAnyManager && targetUser.id === currentUserId
+        ? `${getRoleLabel(applicantRole)} permission request submitted! Awaiting senior approval.`
         : `Permission for ${targetUser.name} logged successfully!`
     );
     setShowPermissionModal(false);
@@ -275,7 +281,7 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
         return [
           l.id,
           l.userName,
-          l.userRole === 'manager' ? 'Branch Manager' : 'Staff Faculty',
+          l.userRole === 'manager' ? 'Manager' : l.userRole === 'branch_manager' ? 'Branch Manager' : 'Staff Faculty',
           b?.fullName || 'Salem',
           l.leaveType.toUpperCase(),
           l.startDate,
@@ -295,7 +301,7 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
         return [
           p.id,
           p.staffName,
-          p.userRole === 'manager' ? 'Branch Manager' : 'Staff Faculty',
+          p.userRole === 'manager' ? 'Manager' : p.userRole === 'branch_manager' ? 'Branch Manager' : 'Staff Faculty',
           b?.fullName || 'Salem',
           p.date,
           p.permissionType.toUpperCase(),
@@ -389,8 +395,8 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
         </div>
       )}
 
-      {/* Manager Sub-Toggle (Staff Requests vs My Personal Requests) */}
-      {viewerRole === 'manager' && (
+      {/* Manager / Branch Manager Sub-Toggle (Team Requests vs My Personal Requests) */}
+      {isAnyManager && (
         <div className="bg-white p-2 rounded-2xl border border-slate-200 flex items-center gap-2 max-w-fit shadow-xs">
           <button
             onClick={() => setManagerViewMode('staff_requests')}
@@ -401,7 +407,7 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
             }`}
           >
             <Briefcase className="w-3.5 h-3.5" />
-            Branch Staff Requests & Approvals
+            {viewerRole === 'manager' ? 'Branch Manager & Staff Requests' : 'Branch Staff Requests & Approvals'}
           </button>
           <button
             onClick={() => setManagerViewMode('my_requests')}
@@ -412,7 +418,7 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
             }`}
           >
             <User className="w-3.5 h-3.5" />
-            My Manager Leaves & Permissions
+            {viewerRole === 'manager' ? 'My Manager Leaves & Permissions' : 'My Branch Manager Leaves & Perms'}
           </button>
         </div>
       )}
@@ -497,8 +503,8 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
       {/* Filters Bar */}
       <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          {/* Branch filter (Admin or overview) */}
-          {viewerRole === 'admin' && (
+          {/* Branch filter (Admin & Manager) */}
+          {(viewerRole === 'admin' || viewerRole === 'manager') && (
             <div className="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
               <Building2 className="w-3.5 h-3.5 text-slate-400" />
               <select
@@ -514,18 +520,19 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
             </div>
           )}
 
-          {/* Role filter (Admin) */}
-          {viewerRole === 'admin' && (
+          {/* Role filter (Admin & Manager) */}
+          {(viewerRole === 'admin' || viewerRole === 'manager') && (
             <div className="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
               <User className="w-3.5 h-3.5 text-slate-400" />
               <select
                 value={selectedRole}
-                onChange={(e) => setSelectedRole(e.target.value as 'all' | 'staff' | 'manager')}
+                onChange={(e) => setSelectedRole(e.target.value as 'all' | EmployeeRole)}
                 className="bg-transparent font-bold text-slate-800 outline-hidden cursor-pointer"
               >
-                <option value="all">All Roles (Staff & Managers)</option>
-                <option value="manager">Branch Managers Only</option>
-                <option value="staff">Teaching & Telecalling Staff</option>
+                <option value="all">All Roles (Managers, Branch Mgrs & Staff)</option>
+                {viewerRole === 'admin' && <option value="manager">Managers Only</option>}
+                <option value="branch_manager">Branch Managers Only</option>
+                <option value="staff">Staff (Trainers & Telecallers)</option>
               </select>
             </div>
           )}
@@ -613,7 +620,8 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
             <div className="space-y-3">
               {leavesList.map(leave => {
                 const b = BRANCHES.find(br => br.id === leave.branchId);
-                const isManager = leave.userRole === 'manager';
+                const isGM = leave.userRole === 'manager';
+                const isBranchMgr = leave.userRole === 'branch_manager';
 
                 return (
                   <div
@@ -624,11 +632,13 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-extrabold text-slate-900 text-sm">{leave.userName}</span>
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                          isManager 
-                            ? 'bg-amber-100 text-amber-900 border border-amber-200' 
-                            : 'bg-blue-100 text-blue-900 border border-blue-200'
+                          isGM
+                            ? 'bg-indigo-100 text-indigo-900 border border-indigo-200'
+                            : isBranchMgr
+                              ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                              : 'bg-blue-100 text-blue-900 border border-blue-200'
                         }`}>
-                          {isManager ? 'Branch Manager' : 'Staff Faculty'}
+                          {isGM ? 'Manager' : isBranchMgr ? 'Branch Manager' : 'Staff Faculty'}
                         </span>
                         {b && (
                           <span className="text-[10px] font-semibold text-slate-600 bg-white px-2 py-0.5 rounded-full border border-slate-200">
@@ -695,7 +705,7 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
                           </div>
                         ) : (
                           <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-200 flex items-center gap-1">
-                            <Clock className="w-3 h-3 text-amber-600" /> Awaiting Admin Approval
+                            <Clock className="w-3 h-3 text-amber-600" /> Awaiting Senior Approval
                           </span>
                         )
                       ) : (
@@ -738,7 +748,8 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
             <div className="space-y-3">
               {permissionsList.map(perm => {
                 const b = BRANCHES.find(br => br.id === perm.branchId);
-                const isManager = perm.userRole === 'manager';
+                const isGM = perm.userRole === 'manager';
+                const isBranchMgr = perm.userRole === 'branch_manager';
 
                 return (
                   <div
@@ -749,11 +760,13 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-extrabold text-slate-900 text-sm">{perm.staffName}</span>
                         <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                          isManager 
-                            ? 'bg-amber-100 text-amber-900 border border-amber-200' 
-                            : 'bg-blue-100 text-blue-900 border border-blue-200'
+                          isGM
+                            ? 'bg-indigo-100 text-indigo-900 border border-indigo-200'
+                            : isBranchMgr
+                              ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                              : 'bg-blue-100 text-blue-900 border border-blue-200'
                         }`}>
-                          {isManager ? 'Branch Manager' : 'Staff Faculty'}
+                          {isGM ? 'Manager' : isBranchMgr ? 'Branch Manager' : 'Staff Faculty'}
                         </span>
                         {b && (
                           <span className="text-[10px] font-semibold text-slate-600 bg-white px-2 py-0.5 rounded-full border border-slate-200">
@@ -816,7 +829,7 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
                           </div>
                         ) : (
                           <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-xl border border-amber-200 flex items-center gap-1">
-                            <Clock className="w-3 h-3 text-amber-600" /> Awaiting Admin Approval
+                            <Clock className="w-3 h-3 text-amber-600" /> Awaiting Senior Approval
                           </span>
                         )
                       ) : (
@@ -866,7 +879,7 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
                 >
                   {selectableUsers.map(u => (
                     <option key={u.id} value={u.id}>
-                      {u.name} ({u.role === 'manager' ? 'Branch Manager' : 'Staff'} • {u.branchName || 'Salem'})
+                      {u.name} ({u.role === 'manager' ? 'Manager' : u.role === 'branch_manager' ? 'Branch Manager' : 'Staff'} • {u.branchName || 'Salem'})
                     </option>
                   ))}
                 </select>
@@ -994,7 +1007,7 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
                 >
                   {selectableUsers.map(u => (
                     <option key={u.id} value={u.id}>
-                      {u.name} ({u.role === 'manager' ? 'Branch Manager' : 'Staff'} • {u.branchName || 'Salem'})
+                      {u.name} ({u.role === 'manager' ? 'Manager' : u.role === 'branch_manager' ? 'Branch Manager' : 'Staff'} • {u.branchName || 'Salem'})
                     </option>
                   ))}
                 </select>

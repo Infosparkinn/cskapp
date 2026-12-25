@@ -36,7 +36,11 @@ export const Navbar: React.FC<{ onOpenCloudModal?: () => void }> = ({ onOpenClou
       case 'admin':
         return <span className="bg-purple-100 text-purple-800 font-bold px-2 py-0.5 rounded-full text-[10px] flex items-center gap-1 border border-purple-200 shrink-0"><Shield className="w-2.5 h-2.5" /> Admin</span>;
       case 'manager':
-        return <span className="bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded-full text-[10px] flex items-center gap-1 border border-amber-300 shrink-0"><Shield className="w-2.5 h-2.5 text-amber-600" /> Manager</span>;
+        return <span className="bg-indigo-100 text-indigo-900 font-bold px-2 py-0.5 rounded-full text-[10px] flex items-center gap-1 border border-indigo-300 shrink-0"><Shield className="w-2.5 h-2.5 text-indigo-600" /> Manager</span>;
+      case 'branch_manager':
+        return <span className="bg-amber-100 text-amber-900 font-bold px-2 py-0.5 rounded-full text-[10px] flex items-center gap-1 border border-amber-300 shrink-0"><Building2 className="w-2.5 h-2.5 text-amber-600" /> Branch Manager</span>;
+      case 'admission_officer':
+        return <span className="bg-teal-100 text-teal-900 font-bold px-2 py-0.5 rounded-full text-[10px] flex items-center gap-1 border border-teal-300 shrink-0"><UserCheck className="w-2.5 h-2.5 text-teal-600" /> Admission Officer</span>;
       case 'staff':
         return <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full text-[10px] flex items-center gap-1 border border-emerald-200 shrink-0"><UserCheck className="w-2.5 h-2.5" /> Staff</span>;
       case 'student':
@@ -196,7 +200,17 @@ export const Navbar: React.FC<{ onOpenCloudModal?: () => void }> = ({ onOpenClou
               title="User Account"
             >
               <div className={`w-6 h-6 rounded-lg text-white flex items-center justify-center font-bold text-[11px] ${
-                role === 'admin' ? 'bg-purple-600' : role === 'staff' ? 'bg-emerald-600' : 'bg-blue-600'
+                role === 'admin'
+                  ? 'bg-purple-600'
+                  : role === 'manager'
+                    ? 'bg-indigo-600'
+                    : role === 'branch_manager'
+                      ? 'bg-amber-600'
+                      : role === 'admission_officer'
+                        ? 'bg-teal-600'
+                        : role === 'staff'
+                          ? 'bg-emerald-600'
+                          : 'bg-blue-600'
               }`}>
                 {currentUser?.name?.charAt(0) || 'U'}
               </div>

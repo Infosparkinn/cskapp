@@ -37,7 +37,7 @@ import type {
 } from '../../types';
 
 interface CRMManagerProps {
-  viewerRole: 'admin' | 'manager' | 'staff';
+  viewerRole: 'admin' | 'manager' | 'branch_manager' | 'admission_officer' | 'staff';
   currentBranchId?: BranchId;
   currentUserId?: string;
   currentUserName?: string;
@@ -51,7 +51,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
 }) => {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [selectedBranch, setSelectedBranch] = useState<BranchId | 'all'>(
-    viewerRole === 'admin' ? 'all' : (currentBranchId || 'all')
+    viewerRole === 'admin' || viewerRole === 'manager' || viewerRole === 'admission_officer' ? 'all' : (currentBranchId || 'all')
   );
   const [selectedStatus, setSelectedStatus] = useState<LeadStatus | 'all'>('all');
   const [selectedPriority, setSelectedPriority] = useState<LeadPriority | 'all'>('all');
@@ -394,7 +394,7 @@ export const CRMManager: React.FC<CRMManagerProps> = ({
       <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 flex-wrap flex-1 min-w-[280px]">
           {/* Branch filter for admin */}
-          {viewerRole === 'admin' && (
+          {(viewerRole === 'admin' || viewerRole === 'manager' || viewerRole === 'admission_officer') && (
             <div className="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
               <Building className="w-3.5 h-3.5 text-slate-400" />
               <select

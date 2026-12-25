@@ -1,4 +1,5 @@
-export type UserRole = 'admin' | 'manager' | 'staff' | 'student';
+export type UserRole = 'admin' | 'manager' | 'branch_manager' | 'admission_officer' | 'staff' | 'student';
+export type EmployeeRole = 'staff' | 'branch_manager' | 'manager' | 'admission_officer';
 
 export type BranchId = 'dadagapatty' | 'kondalampatty' | 'ammapet' | 'new_bus_stand';
 
@@ -68,6 +69,14 @@ export interface UserProfile {
   paymentHistory?: FeePaymentRecord[];
 }
 
+export interface AttendanceLocation {
+  latitude: number;
+  longitude: number;
+  accuracy?: number; // meters
+  address?: string;  // Reverse-geocoded human readable place name
+  capturedAt: string;
+}
+
 export interface StaffAttendance {
   id: string;
   staffId: string;
@@ -81,6 +90,12 @@ export interface StaffAttendance {
   hasPermission?: boolean;
   permissionHours?: number;
   permissionReason?: string;
+  // GPS Location tracking
+  checkInLocation?: AttendanceLocation;
+  checkOutLocation?: AttendanceLocation;
+  // Optional Selfie capture (strictly visible ONLY to Admins)
+  checkInSelfie?: string;
+  checkOutSelfie?: string;
   timestamp: number;
 }
 
@@ -90,7 +105,7 @@ export interface StaffPermission {
   id: string;
   staffId: string;
   staffName: string;
-  userRole?: 'staff' | 'manager';
+  userRole?: EmployeeRole;
   branchId?: BranchId;
   date: string; // YYYY-MM-DD
   permissionType: StaffPermissionType;
@@ -109,7 +124,7 @@ export interface LeaveRequest {
   id: string;
   userId: string;
   userName: string;
-  userRole: 'staff' | 'manager';
+  userRole: EmployeeRole;
   branchId?: BranchId;
   leaveType: LeaveType;
   startDate: string; // YYYY-MM-DD
@@ -403,7 +418,7 @@ export interface CampusNotice {
   id: string;
   title: string;
   content: string;
-  targetRole: 'all' | 'staff' | 'student' | 'manager';
+  targetRole: 'all' | 'staff' | 'student' | 'manager' | 'branch_manager' | 'admission_officer';
   branchId: 'all' | BranchId;
   priority: 'info' | 'warning' | 'urgent';
   postedBy: string;

@@ -31,7 +31,7 @@ import type {
 } from '../../types';
 
 interface PendingFeesManagerProps {
-  viewerRole: 'admin' | 'manager';
+  viewerRole: 'admin' | 'manager' | 'branch_manager';
   currentBranchId?: BranchId;
   currentUserName?: string;
 }
@@ -42,7 +42,7 @@ export const PendingFeesManager: React.FC<PendingFeesManagerProps> = ({
   currentUserName
 }) => {
   const [selectedBranch, setSelectedBranch] = useState<BranchId | 'all'>(
-    viewerRole === 'admin' ? 'all' : (currentBranchId || 'all')
+    viewerRole === 'admin' || viewerRole === 'manager' ? 'all' : (currentBranchId || 'all')
   );
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAgingBracket, setSelectedAgingBracket] = useState<'all' | '7days' | '1to15' | '16to30' | '30plus'>('all');
@@ -262,7 +262,7 @@ export const PendingFeesManager: React.FC<PendingFeesManagerProps> = ({
       <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex items-center gap-2 flex-wrap flex-1 min-w-[280px]">
           {/* Branch filter for admin */}
-          {viewerRole === 'admin' && (
+          {(viewerRole === 'admin' || viewerRole === 'manager') && (
             <div className="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
               <Building className="w-3.5 h-3.5 text-slate-400" />
               <select

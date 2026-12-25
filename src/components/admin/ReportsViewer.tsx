@@ -14,21 +14,31 @@ import {
   Building2,
   UserCheck,
   IdCard,
-  Ticket
+  Ticket,
+  MapPin,
+  Camera,
+  Lock,
+  ExternalLink,
+  X
 } from 'lucide-react';
 import { dbService, getTodayDate, BRANCHES, downloadCSV } from '../../services/db';
+import { useAuth } from '../../context/AuthContext';
 import type { DailyWorkReport, StudentAttendance, ManagerDailyReport, BranchId, StaffAttendance } from '../../types';
 import { LeavesPermissionsManager } from '../common/LeavesPermissionsManager';
 
-export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initialMonth?: string }> = ({ 
+export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initialMonth?: string; viewerRole?: 'admin' | 'manager' | 'branch_manager' }> = ({ 
   initialBranch = 'all',
-  initialMonth = 'all'
+  initialMonth = 'all',
+  viewerRole
 }) => {
+  const { role: authRole } = useAuth();
+  const isAdminViewer = (viewerRole || authRole) === 'admin';
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [selectedMonth, setSelectedMonth] = useState<string>(initialMonth);
   const [selectedBranch, setSelectedBranch] = useState<BranchId | 'all'>(initialBranch);
   const [selectedStaffId, setSelectedStaffId] = useState<string>('all');
   const [reportSection, setReportSection] = useState<'work_reports' | 'manager_reports' | 'staff_attendance' | 'student_attendance' | 'leaves_permissions'>('work_reports');
+  const [previewSelfie, setPreviewSelfie] = useState<{ src: string; title: string; subtitle: string } | null>(null);
   const [dbVersion, setDbVersion] = useState(0);
 
   // Sync branch and month when parent changes
@@ -181,15 +191,20 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
       'Leave Details',
       'Leave Category',
       'Leave Status',
-      'Leave Days'
+      'Leave Days',
+      'Check-In Location',
+      'Check-Out Location',
+      'Selfie Attached (Admin Only)'
     ];
 
     // 1. Map existing attendance punches with attached leave/permission details
     const punchedRows = staffAttendance.map(a => {
       const u = dbService.getUserById(a.staffId);
       const b = BRANCHES.find(br => br.id === (a.branchId || u?.branchId));
-      const isManager = u?.role === 'manager' || a.staffName.toLowerCase().includes('manager');
-      const roleText = isManager ? 'Branch Manager' : (u?.designation || 'Staff / Faculty');
+      const isGM = u?.role === 'manager';
+      const isBranchMgr = u?.role === 'branch_manager';
+      const isAO = u?.role === 'admission_officer';
+      const roleText = isGM ? 'Manager' : isBranchMgr ? 'Branch Manager' : isAO ? 'Admission Officer' : (u?.designation || 'Staff / Faculty');
 
       // Check for matching permission
       const perm = allPermissions.find(p => 
@@ -234,7 +249,10 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
         leaveDetails,
         leaveType,
         leaveStatus,
-        leaveDays
+        leaveDays,
+        a.checkInLocation ? `${a.checkInLocation.address || ''} (${a.checkInLocation.latitude}, ${a.checkInLocation.longitude})`.trim() : 'Not captured',
+        a.checkOutLocation ? `${a.checkOutLocation.address || ''} (${a.checkOutLocation.latitude}, ${a.checkOutLocation.longitude})`.trim() : 'Not captured',
+        (a.checkInSelfie || a.checkOutSelfie) ? 'Yes (Admin Only)' : 'No'
       ];
     });
 
@@ -254,7 +272,7 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
       if (!alreadyPunched) {
         const u = dbService.getUserById(l.userId);
         const b = BRANCHES.find(br => br.id === (l.branchId || u?.branchId));
-        const roleText = l.userRole === 'manager' ? 'Branch Manager' : (u?.designation || 'Staff / Faculty');
+        const roleText = l.userRole === 'manager' ? 'Manager' : l.userRole === 'branch_manager' ? 'Branch Manager' : l.userRole === 'admission_officer' ? 'Admission Officer' : (u?.designation || 'Staff / Faculty');
 
         leaveRows.push([
           `LEAVE-${l.id}`,
@@ -272,7 +290,10 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
           `${l.leaveType.toUpperCase()} Leave (${l.totalDays} day${l.totalDays > 1 ? 's' : ''}${l.isHalfDay ? ' - Half Day' : ''}): ${l.reason}`,
           `${l.leaveType.toUpperCase()} LEAVE`,
           l.status.toUpperCase(),
-          l.totalDays
+          l.totalDays,
+          'N/A',
+          'N/A',
+          'No'
         ]);
       }
     });
@@ -725,7 +746,9 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
                 {staffAttendance.map(att => {
                   const u = dbService.getUserById(att.staffId);
                   const sBranch = BRANCHES.find(b => b.id === (att.branchId || u?.branchId));
-                  const isManager = u?.role === 'manager' || att.staffName.toLowerCase().includes('manager');
+                  const isGM = u?.role === 'manager';
+                  const isBranchMgr = u?.role === 'branch_manager';
+                  const isAO = u?.role === 'admission_officer';
                   const matchingLeave = allLeaves.find(l => 
                     (l.userId === att.staffId || l.userName.toLowerCase() === att.staffName.toLowerCase()) && 
                     (att.date >= l.startDate && att.date <= l.endDate)
@@ -737,9 +760,15 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-extrabold text-slate-900 text-sm">{att.staffName}</span>
                           <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
-                            isManager ? 'bg-amber-100 text-amber-900 border border-amber-200' : 'bg-blue-100 text-blue-900 border border-blue-200'
+                            isGM
+                              ? 'bg-indigo-100 text-indigo-900 border border-indigo-200'
+                              : isBranchMgr
+                                ? 'bg-amber-100 text-amber-900 border border-amber-200'
+                                : isAO
+                                  ? 'bg-teal-100 text-teal-900 border border-teal-200'
+                                  : 'bg-blue-100 text-blue-900 border border-blue-200'
                           }`}>
-                            {isManager ? 'Branch Manager' : (u?.designation || 'Staff Faculty')}
+                            {isGM ? 'Manager' : isBranchMgr ? 'Branch Manager' : isAO ? 'Admission Officer' : (u?.designation || 'Staff Faculty')}
                           </span>
                           {sBranch && (
                             <span className="text-[10px] font-semibold text-slate-600 bg-white px-2 py-0.5 rounded-full border border-slate-200">
@@ -765,6 +794,99 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
                           <div className="mt-1 p-2 bg-amber-50 border border-amber-200/80 rounded-xl text-[11px] text-amber-900">
                             <strong>🏖️ Leave on Record:</strong> {matchingLeave.leaveType.toUpperCase()} ({matchingLeave.totalDays} day{matchingLeave.totalDays > 1 ? 's' : ''}{matchingLeave.isHalfDay ? ' - Half Day' : ''}) • Status: <span className="font-bold uppercase">{matchingLeave.status}</span> • Reason: {matchingLeave.reason}
                           </div>
+                        )}
+
+                        {/* GPS Locations (Check-in & Check-out) */}
+                        {(att.checkInLocation || att.checkOutLocation) && (
+                          <div className="mt-1.5 flex flex-wrap gap-2">
+                            {att.checkInLocation && (
+                              <a
+                                href={`https://maps.google.com/?q=${att.checkInLocation.latitude},${att.checkInLocation.longitude}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-xl text-[11px] text-rose-900 font-semibold transition-colors"
+                              >
+                                <MapPin className="w-3 h-3 text-rose-600 shrink-0" />
+                                <span className="truncate max-w-[200px]">
+                                  In: {att.checkInLocation.address || `${att.checkInLocation.latitude}, ${att.checkInLocation.longitude}`}
+                                </span>
+                                <ExternalLink className="w-2.5 h-2.5 text-rose-500 shrink-0" />
+                              </a>
+                            )}
+                            {att.checkOutLocation && (
+                              <a
+                                href={`https://maps.google.com/?q=${att.checkOutLocation.latitude},${att.checkOutLocation.longitude}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl text-[11px] text-amber-900 font-semibold transition-colors"
+                              >
+                                <MapPin className="w-3 h-3 text-amber-600 shrink-0" />
+                                <span className="truncate max-w-[200px]">
+                                  Out: {att.checkOutLocation.address || `${att.checkOutLocation.latitude}, ${att.checkOutLocation.longitude}`}
+                                </span>
+                                <ExternalLink className="w-2.5 h-2.5 text-amber-500 shrink-0" />
+                              </a>
+                            )}
+                          </div>
+                        )}
+
+                        {/* Selfie Photos — STRICTLY VISIBLE ONLY TO ADMINS */}
+                        {(att.checkInSelfie || att.checkOutSelfie) && (
+                          isAdminViewer ? (
+                            <div className="mt-2 flex flex-wrap items-center gap-2.5">
+                              {att.checkInSelfie && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewSelfie({
+                                    src: att.checkInSelfie!,
+                                    title: `${att.staffName} — Check-In Selfie`,
+                                    subtitle: `${att.date} at ${att.loginTime}${att.checkInLocation?.address ? ` • ${att.checkInLocation.address}` : ''}`
+                                  })}
+                                  className="group relative flex items-center gap-2 p-1.5 pr-2.5 bg-white border border-purple-200 hover:border-purple-400 rounded-xl transition-all cursor-pointer shadow-2xs"
+                                >
+                                  <img
+                                    src={att.checkInSelfie}
+                                    alt={`${att.staffName} Check-In`}
+                                    className="w-11 h-11 rounded-lg object-cover border border-slate-200"
+                                  />
+                                  <div className="text-left">
+                                    <span className="text-[10px] font-extrabold text-purple-800 flex items-center gap-1">
+                                      <Camera className="w-3 h-3" /> In Selfie
+                                    </span>
+                                    <span className="text-[9px] text-slate-400 group-hover:text-purple-600">Tap to zoom</span>
+                                  </div>
+                                </button>
+                              )}
+                              {att.checkOutSelfie && (
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewSelfie({
+                                    src: att.checkOutSelfie!,
+                                    title: `${att.staffName} — Check-Out Selfie`,
+                                    subtitle: `${att.date} at ${att.logoutTime || '--:--'}${att.checkOutLocation?.address ? ` • ${att.checkOutLocation.address}` : ''}`
+                                  })}
+                                  className="group relative flex items-center gap-2 p-1.5 pr-2.5 bg-white border border-amber-200 hover:border-amber-400 rounded-xl transition-all cursor-pointer shadow-2xs"
+                                >
+                                  <img
+                                    src={att.checkOutSelfie}
+                                    alt={`${att.staffName} Check-Out`}
+                                    className="w-11 h-11 rounded-lg object-cover border border-slate-200"
+                                  />
+                                  <div className="text-left">
+                                    <span className="text-[10px] font-extrabold text-amber-800 flex items-center gap-1">
+                                      <Camera className="w-3 h-3" /> Out Selfie
+                                    </span>
+                                    <span className="text-[9px] text-slate-400 group-hover:text-amber-600">Tap to zoom</span>
+                                  </div>
+                                </button>
+                              )}
+                            </div>
+                          ) : (
+                            <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 bg-purple-50 border border-purple-200 rounded-xl text-[10px] font-bold text-purple-800">
+                              <Lock className="w-3 h-3" />
+                              Selfie Attached (Admin Only)
+                            </div>
+                          )
                         )}
                       </div>
 
@@ -847,6 +969,39 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
           </div>
         )}
       </div>
+      )}
+
+      {/* ADMIN-ONLY SELFIE PREVIEW LIGHTBOX */}
+      {isAdminViewer && previewSelfie && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreviewSelfie(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-4 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
+                  <Lock className="w-2.5 h-2.5" /> Admin Only Photo
+                </span>
+                <h4 className="font-extrabold text-slate-900 text-sm mt-1">{previewSelfie.title}</h4>
+                <p className="text-[11px] text-slate-500">{previewSelfie.subtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewSelfie(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="rounded-2xl overflow-hidden bg-slate-900 border border-slate-200">
+              <img src={previewSelfie.src} alt={previewSelfie.title} className="w-full max-h-[65vh] object-contain" />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -41,16 +41,21 @@ import { PendingFeesManager } from '../finance/PendingFeesManager';
 import { ExpenseManager } from '../finance/ExpenseManager';
 import { LMSManager } from '../lms/LMSManager';
 import { NoticeBoardManager } from '../erp/NoticeBoardManager';
+import { ManagerManager } from '../admin/ManagerManager';
 import { dbService, getTodayDate, BRANCHES, downloadCSV } from '../../services/db';
 import type { BranchId, UserProfile, ManagerDailyReport, Course, CourseType, PaymentMode, FeePaymentRecord } from '../../types';
 
 export const ManagerDashboard: React.FC = () => {
-  const { currentUser } = useAuth();
+  const { currentUser, currentBranch } = useAuth();
+  const isGeneralManager = currentUser?.role === 'manager';
+  const activeRole: 'manager' | 'branch_manager' = isGeneralManager ? 'manager' : 'branch_manager';
+
   const [activeTab, setActiveTab] = useState<
     | 'daily_report' 
     | 'crm' 
     | 'pending_fees' 
     | 'expenses' 
+    | 'branch_managers'
     | 'staff_management' 
     | 'courses' 
     | 'students' 
@@ -59,7 +64,8 @@ export const ManagerDashboard: React.FC = () => {
     | 'notices'
   >('daily_report');
 
-  const defaultBranch: BranchId = currentUser?.branchId || 'dadagapatty';
+  const scopedBranch: BranchId | 'all' = isGeneralManager ? currentBranch : (currentUser?.branchId || 'dadagapatty');
+  const defaultBranch: BranchId = scopedBranch === 'all' ? (currentUser?.branchId || 'new_bus_stand') : scopedBranch;
   const branchObj = BRANCHES.find(b => b.id === defaultBranch);
 
   const [dbVersion, setDbVersion] = useState(0);
@@ -70,17 +76,20 @@ export const ManagerDashboard: React.FC = () => {
     return () => window.removeEventListener('educenter-db-change', handleDbChange);
   }, []);
 
-  // Live branch counts
-  const branchStudents = dbService.getStudentList(defaultBranch);
-  const branchStaff = dbService.getStaffList(defaultBranch);
+  // Live branch counts (all branches for General Manager when 'all' selected)
+  const branchStudents = dbService.getStudentList(scopedBranch);
+  const branchStaff = dbService.getStaffList(scopedBranch);
   const todayDate = getTodayDate();
-  const todayStaffAttendance = dbService.getStaffAttendance(todayDate, defaultBranch);
-  const todayStudentAttendance = dbService.getStudentAttendance(undefined, todayDate, defaultBranch);
-  const todayStaffReports = dbService.getWorkReports(todayDate, undefined, defaultBranch);
+  const todayStaffAttendance = dbService.getStaffAttendance(todayDate, scopedBranch);
+  const todayStudentAttendance = dbService.getStudentAttendance(undefined, todayDate, scopedBranch);
+  const todayStaffReports = dbService.getWorkReports(todayDate, undefined, scopedBranch);
 
-  // Live branch leaves and permissions
-  const branchLeaves = dbService.getLeaves(undefined, defaultBranch, undefined, 'staff');
-  const branchPerms = dbService.getStaffPermissions(undefined, undefined, defaultBranch, 'staff');
+  // Live branch leaves and permissions (Manager approves Branch Managers + Staff; Branch Manager approves Staff)
+  const pendingRoleScope = isGeneralManager ? 'all' : 'staff';
+  const branchLeaves = dbService.getLeaves(undefined, scopedBranch, undefined, pendingRoleScope)
+    .filter(l => isGeneralManager ? (l.userRole === 'branch_manager' || l.userRole === 'staff') : true);
+  const branchPerms = dbService.getStaffPermissions(undefined, undefined, scopedBranch, pendingRoleScope)
+    .filter(p => isGeneralManager ? (p.userRole === 'branch_manager' || p.userRole === 'staff') : true);
   const branchPendingLeaves = branchLeaves.filter(l => l.status === 'pending').length;
   const branchPendingPerms = branchPerms.filter(p => p.status === 'pending').length;
   const totalBranchPending = branchPendingLeaves + branchPendingPerms;
@@ -511,8 +520,8 @@ export const ManagerDashboard: React.FC = () => {
 
   return (
     <div className="space-y-6 pb-28 sm:pb-24">
-      {/* Manager Profile Header Card */}
-      <div className="bg-gradient-to-r from-amber-600 via-amber-700 to-yellow-800 rounded-3xl p-5 sm:p-6 text-white shadow-xl shadow-amber-900/10 relative overflow-hidden">
+      {/* Manager / Branch Manager Profile Header Card */}
+      <div className={`bg-gradient-to-r ${isGeneralManager ? 'from-indigo-700 via-indigo-800 to-slate-900 shadow-indigo-900/10' : 'from-amber-600 via-amber-700 to-yellow-800 shadow-amber-900/10'} rounded-3xl p-5 sm:p-6 text-white shadow-xl relative overflow-hidden`}>
         <div className="absolute -top-12 -right-12 w-48 h-48 rounded-full bg-white/10 blur-xl pointer-events-none"></div>
 
         <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
@@ -523,16 +532,16 @@ export const ManagerDashboard: React.FC = () => {
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">{currentUser.name}</h2>
-                <span className="bg-amber-300 text-amber-950 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full">
-                  Branch Manager
+                <span className={`${isGeneralManager ? 'bg-indigo-200 text-indigo-950' : 'bg-amber-300 text-amber-950'} text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full`}>
+                  {isGeneralManager ? 'Manager' : 'Branch Manager'}
                 </span>
                 <span className="bg-white/20 text-white border border-white/30 text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full flex items-center gap-1">
                   <Building2 className="w-3 h-3 text-amber-200" />
-                  {branchObj?.name} ({branchObj?.shortCode})
+                  {scopedBranch === 'all' ? 'All 4 Salem Campuses' : `${branchObj?.name} (${branchObj?.shortCode})`}
                 </span>
               </div>
               <p className="text-amber-100 text-xs sm:text-sm font-medium mt-0.5">
-                {currentUser.designation || 'Branch Operations Manager'} • <span className="text-amber-200">{branchObj?.location}</span>
+                {currentUser.designation || (isGeneralManager ? 'General Manager' : 'Branch Operations Manager')} • <span className="text-amber-200">{scopedBranch === 'all' ? 'Salem, Tamil Nadu' : branchObj?.location}</span>
               </p>
               <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-amber-100">
                 <span className="flex items-center gap-1 font-mono">
@@ -607,6 +616,19 @@ export const ManagerDashboard: React.FC = () => {
             <DollarSign className="w-3.5 h-3.5" />
             Branch Expenses
           </button>
+          {isGeneralManager && (
+            <button
+              onClick={() => setActiveTab('branch_managers')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                activeTab === 'branch_managers'
+                  ? 'bg-white text-indigo-900 shadow-md'
+                  : 'text-amber-100 hover:text-white'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5" />
+              Branch Managers
+            </button>
+          )}
           <button
             onClick={() => setActiveTab('staff_management')}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
@@ -2483,11 +2505,16 @@ export const ManagerDashboard: React.FC = () => {
         </div>
       )}
 
+      {/* TAB: BRANCH MANAGERS (Visible to Level 2 Manager) */}
+      {isGeneralManager && activeTab === 'branch_managers' && (
+        <ManagerManager selectedBranch={scopedBranch} />
+      )}
+
       {/* TAB 5: LEAVES & PERMISSIONS MANAGEMENT */}
       {activeTab === 'leave_permission' && (
         <LeavesPermissionsManager
-          viewerRole="manager"
-          managerBranchId={defaultBranch}
+          viewerRole={activeRole}
+          managerBranchId={scopedBranch === 'all' ? undefined : defaultBranch}
           currentUserId={currentUser?.id}
           currentUserName={currentUser?.name}
         />
@@ -2496,8 +2523,8 @@ export const ManagerDashboard: React.FC = () => {
       {/* CRM & ADMISSION LEADS TAB */}
       {activeTab === 'crm' && (
         <CRMManager
-          viewerRole="manager"
-          currentBranchId={defaultBranch}
+          viewerRole={activeRole}
+          currentBranchId={scopedBranch === 'all' ? undefined : defaultBranch}
           currentUserId={currentUser?.id}
           currentUserName={currentUser?.name}
         />
@@ -2506,8 +2533,8 @@ export const ManagerDashboard: React.FC = () => {
       {/* PENDING FEES & REMINDERS TAB */}
       {activeTab === 'pending_fees' && (
         <PendingFeesManager
-          viewerRole="manager"
-          currentBranchId={defaultBranch}
+          viewerRole={activeRole}
+          currentBranchId={scopedBranch === 'all' ? undefined : defaultBranch}
           currentUserName={currentUser?.name}
         />
       )}
@@ -2515,8 +2542,8 @@ export const ManagerDashboard: React.FC = () => {
       {/* BRANCH OPERATING EXPENSES TAB */}
       {activeTab === 'expenses' && (
         <ExpenseManager
-          viewerRole="manager"
-          currentBranchId={defaultBranch}
+          viewerRole={activeRole}
+          currentBranchId={scopedBranch === 'all' ? undefined : defaultBranch}
           currentUserName={currentUser?.name}
         />
       )}
@@ -2529,8 +2556,8 @@ export const ManagerDashboard: React.FC = () => {
       {/* NOTICE BOARD TAB */}
       {activeTab === 'notices' && (
         <NoticeBoardManager
-          viewerRole="manager"
-          currentBranchId={defaultBranch}
+          viewerRole={activeRole}
+          currentBranchId={scopedBranch === 'all' ? undefined : defaultBranch}
           currentUserName={currentUser?.name}
         />
       )}

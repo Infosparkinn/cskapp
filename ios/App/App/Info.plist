@@ -67,7 +67,9 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>CSK Academy uses camera to scan QR codes and student IDs.</string>
+	<string>CSK Academy uses the camera for optional attendance selfies and QR scanning. Selfies are visible only to Admins.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>CSK Academy uses your location to record GPS check-in and check-out attendance accurately.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>CSK Academy accesses photos to save student reports and certificates.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>

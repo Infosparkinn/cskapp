@@ -8,6 +8,7 @@ import { AdminDashboard } from './components/admin/AdminDashboard';
 import { ManagerDashboard } from './components/manager/ManagerDashboard';
 import { StaffDashboard } from './components/staff/StaffDashboard';
 import { StudentDashboard } from './components/student/StudentDashboard';
+import { AdmissionOfficerDashboard } from './components/admission/AdmissionOfficerDashboard';
 import { dbService } from './services/db';
 
 export const App: React.FC = () => {
@@ -36,8 +37,11 @@ export const App: React.FC = () => {
         {role === 'admin' && (
           <AdminDashboard onOpenCloudModal={() => setIsCloudModalOpen(true)} />
         )}
-        {role === 'manager' && (
+        {(role === 'manager' || role === 'branch_manager') && (
           <ManagerDashboard />
+        )}
+        {role === 'admission_officer' && (
+          <AdmissionOfficerDashboard />
         )}
         {role === 'staff' && (
           <StaffDashboard />

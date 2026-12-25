@@ -468,7 +468,7 @@ export const LoginScreen: React.FC = () => {
                       <KeyRound className="w-4 h-4 text-amber-400" /> Change / Reset Password
                     </h3>
                     <p className="text-[11px] text-slate-400 mt-0.5">
-                      Change password for Admin, Manager, Staff, or Student
+                      Change password for Admin, Manager, Branch Manager, Admission Officer, Staff, or Student
                     </p>
                   </div>
 
