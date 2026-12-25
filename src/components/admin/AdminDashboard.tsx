@@ -373,7 +373,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
 
   const handleExportWorkReports = () => {
     const list = dbService.getWorkReports(undefined, undefined, currentBranch, selectedMonth !== 'all' ? selectedMonth : undefined);
-    const headers = ['Report ID', 'Branch', 'Date', 'Staff Name', 'Job Type', 'Calls', 'Follow Up', 'Enquiry', 'Admission', 'Total Teaching Done', 'Teaching Details', 'Remarks'];
+    const headers = ['Report ID', 'Branch', 'Date', 'Staff Name', 'Job Type', 'Calls', 'Follow Up', 'Enquiry', 'Admission', 'Call Screenshots', 'Total Teaching Done', 'Teaching Details', 'Remarks'];
     const rows = list.map(r => {
       const b = BRANCHES.find(br => br.id === r.branchId);
       const teachDetails = r.teachingItems 
@@ -389,6 +389,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
         r.telecalling?.todayFollowUp || 0,
         r.telecalling?.todayEnquiry || 0,
         r.telecalling?.todayAdmission || 0,
+        r.telecalling?.callScreenshots?.length ? `Yes (${r.telecalling.callScreenshots.length})` : 'No',
         r.totalTeachingSummary || 'N/A',
         teachDetails,
         r.overallRemarks || ''

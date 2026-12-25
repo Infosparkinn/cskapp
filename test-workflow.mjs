@@ -202,6 +202,29 @@ const afterExpiry = dbService.getStaffAttendance()[0];
 assert(purgedCount >= 1 && !afterExpiry.checkOutSelfie, 'Selfie older than 12 hours auto-deleted');
 assert(afterExpiry.checkOutSelfieDeletedReason === 'expired_12h', 'Deletion reason recorded as expired_12h');
 
+// Verify Telecaller Daily Work Report with Phone Call Log Screenshot
+const tcReport = dbService.saveWorkReport({
+  staffId: 'usr-stf-priya',
+  staffName: 'S.Priya',
+  branchId: 'dadagapatty',
+  date: todayStr,
+  reportType: 'telecalling',
+  telecalling: {
+    todayCalls: 42,
+    todayFollowUp: 5,
+    todayEnquiry: 3,
+    todayAdmission: 1,
+    notes: 'Verified call log uploaded',
+    callScreenshots: ['data:image/jpeg;base64,/9j/calllog'],
+    callScreenshotsUploadedAt: Date.now()
+  }
+});
+const savedTcReport = dbService.getWorkReports(todayStr, 'usr-stf-priya')[0];
+assert(
+  tcReport && savedTcReport?.telecalling?.callScreenshots?.length === 1,
+  'Telecaller report saves phone call log screenshot proof'
+);
+
 // STAGE 5: OPERATING EXPENSES & MULTI-BRANCH P&L
 console.log('\n--- STAGE 5: EXPENSES & PROFIT & LOSS WORKFLOW ---');
 const exp = dbService.addExpense({

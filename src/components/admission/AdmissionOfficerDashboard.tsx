@@ -19,7 +19,9 @@ import {
   BarChart3,
   TrendingUp,
   CheckCircle2,
-  ShieldCheck
+  ShieldCheck,
+  Image as ImageIcon,
+  X
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { dbService, BRANCHES, getTodayDate, downloadCSV } from '../../services/db';
@@ -35,6 +37,7 @@ export const AdmissionOfficerDashboard: React.FC = () => {
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [previewScreenshot, setPreviewScreenshot] = useState<{ src: string; title: string; subtitle: string } | null>(null);
   const [dbVersion, setDbVersion] = useState(0);
 
   useEffect(() => {
@@ -98,7 +101,7 @@ export const AdmissionOfficerDashboard: React.FC = () => {
   );
 
   const handleExportTelecallerReports = () => {
-    const headers = ['Report ID', 'Date', 'Campus', 'Telecaller Name', 'Staff ID', 'Today Calls', 'Follow-Ups', 'Enquiries', 'Admissions', 'Remarks'];
+    const headers = ['Report ID', 'Date', 'Campus', 'Telecaller Name', 'Staff ID', 'Today Calls', 'Follow-Ups', 'Enquiries', 'Admissions', 'Call Screenshots', 'Remarks'];
     const rows = telecallerReports.map(r => {
       const b = BRANCHES.find(br => br.id === r.branchId);
       const u = telecallers.find(t => t.id === r.staffId);
@@ -112,6 +115,7 @@ export const AdmissionOfficerDashboard: React.FC = () => {
         r.telecalling?.todayFollowUp || 0,
         r.telecalling?.todayEnquiry || 0,
         r.telecalling?.todayAdmission || 0,
+        r.telecalling?.callScreenshots?.length ? `Yes (${r.telecalling.callScreenshots.length})` : 'No',
         r.overallRemarks || ''
       ];
     });
@@ -501,6 +505,45 @@ export const AdmissionOfficerDashboard: React.FC = () => {
                         <strong>Remarks:</strong> {rep.overallRemarks}
                       </p>
                     )}
+
+                    {/* Phone Call Log Screenshots — Visible to Admission Officer & Admins */}
+                    {rep.telecalling?.callScreenshots && rep.telecalling.callScreenshots.length > 0 && (
+                      <div className="pt-2 border-t border-slate-200/60 space-y-1.5">
+                        <div className="flex items-center justify-between flex-wrap gap-1">
+                          <span className="text-[10px] font-extrabold uppercase text-indigo-800 flex items-center gap-1">
+                            <ImageIcon className="w-3 h-3 text-indigo-600" />
+                            Phone Call Log Screenshots ({rep.telecalling.callScreenshots.length})
+                          </span>
+                          <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200 flex items-center gap-1">
+                            <Lock className="w-2.5 h-2.5" /> Admin &amp; Admission Officer Only
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {rep.telecalling.callScreenshots.map((src, sIdx) => (
+                            <button
+                              key={sIdx}
+                              type="button"
+                              onClick={() => setPreviewScreenshot({
+                                src,
+                                title: `${rep.staffName} — Call Log Screenshot #${sIdx + 1}`,
+                                subtitle: `${rep.date} • ${rep.telecalling?.todayCalls || 0} calls • ${br?.location || 'Salem'}`
+                              })}
+                              className="group relative rounded-xl overflow-hidden border border-indigo-200 hover:border-indigo-400 bg-slate-900 shadow-2xs cursor-pointer transition-all"
+                              title="Tap to inspect full call log screenshot"
+                            >
+                              <img
+                                src={src}
+                                alt={`Call log #${sIdx + 1}`}
+                                className="w-16 h-20 object-cover opacity-95 group-hover:opacity-100"
+                              />
+                              <span className="absolute bottom-0 inset-x-0 bg-black/70 text-white text-[9px] font-bold py-0.5 text-center">
+                                #{sIdx + 1} Zoom
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -601,6 +644,39 @@ export const AdmissionOfficerDashboard: React.FC = () => {
           currentBranchId={selectedBranch === 'all' ? undefined : selectedBranch}
           currentUserName={currentUser.name}
         />
+      )}
+
+      {/* CALL LOG SCREENSHOT LIGHTBOX (ADMISSION OFFICER & ADMINS ONLY) */}
+      {previewScreenshot && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPreviewScreenshot(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-lg w-full p-4 shadow-2xl space-y-3 max-h-[92vh] flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 shrink-0">
+              <div>
+                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200">
+                  <Lock className="w-2.5 h-2.5" /> Admin &amp; Admission Officer Only
+                </span>
+                <h4 className="font-extrabold text-slate-900 text-sm mt-1">{previewScreenshot.title}</h4>
+                <p className="text-[11px] text-slate-500">{previewScreenshot.subtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewScreenshot(null)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="rounded-2xl overflow-auto bg-slate-900 border border-slate-200 flex-1 flex items-center justify-center">
+              <img src={previewScreenshot.src} alt={previewScreenshot.title} className="w-full max-h-[70vh] object-contain" />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

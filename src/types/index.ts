@@ -167,6 +167,9 @@ export interface TelecallingReport {
   todayEnquiry: number;
   todayAdmission: number;
   notes?: string;
+  // Phone call log screenshot proof (strictly visible ONLY to Admins & Admission Officer)
+  callScreenshots?: string[];
+  callScreenshotsUploadedAt?: number;
 }
 
 export interface TeachingReportItem {

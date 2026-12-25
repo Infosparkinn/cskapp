@@ -12,10 +12,38 @@ import {
   Calendar,
   Layers,
   ChevronRight,
-  Building2
+  Building2,
+  ImagePlus,
+  Lock,
+  X
 } from 'lucide-react';
 import { dbService, getTodayDate, BRANCHES, computeTeachingSummary } from '../../services/db';
 import type { DailyWorkReport, TeachingReportItem, Course, BranchId } from '../../types';
+
+// Compress uploaded phone call log screenshot to readable JPEG (~35-65 KB) for reliable cloud sync
+function compressScreenshot(file: File, maxWidth = 720): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file.'));
+      img.onload = () => {
+        const scale = img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (ctx) ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.62));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 interface StaffDailyReportFormProps {
   staffId: string;
@@ -41,6 +69,10 @@ export const StaffDailyReportForm: React.FC<StaffDailyReportFormProps> = ({
   const [todayEnquiry, setTodayEnquiry] = useState<number>(0);
   const [todayAdmission, setTodayAdmission] = useState<number>(0);
   const [teleNotes, setTeleNotes] = useState<string>('');
+  const [callScreenshots, setCallScreenshots] = useState<string[]>([]);
+  const [screenshotUploading, setScreenshotUploading] = useState(false);
+  const [screenshotError, setScreenshotError] = useState<string | null>(null);
+  const screenshotInputRef = React.useRef<HTMLInputElement | null>(null);
 
   // Teaching state
   const courses: Course[] = dbService.getCourses(reportBranch);
@@ -81,12 +113,16 @@ export const StaffDailyReportForm: React.FC<StaffDailyReportFormProps> = ({
         setTodayEnquiry(existing.telecalling.todayEnquiry ?? 0);
         setTodayAdmission(existing.telecalling.todayAdmission ?? 0);
         setTeleNotes(existing.telecalling.notes || '');
+        setCallScreenshots(existing.telecalling.callScreenshots || []);
+      } else {
+        setCallScreenshots([]);
       }
       if (existing.overallRemarks) {
         setOverallRemarks(existing.overallRemarks);
       }
     } else {
       setExistingReportId(null);
+      setCallScreenshots([]);
     }
   }, [date, staffId]);
 
@@ -127,6 +163,44 @@ export const StaffDailyReportForm: React.FC<StaffDailyReportFormProps> = ({
     setCustomTeachingSummary('');
   };
 
+  const handleScreenshotUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setScreenshotError(null);
+
+    const remainingSlots = Math.max(0, 4 - callScreenshots.length);
+    if (remainingSlots === 0) {
+      setScreenshotError('Maximum 4 screenshots allowed per daily report.');
+      e.target.value = '';
+      return;
+    }
+
+    const toProcess = files.slice(0, remainingSlots);
+    setScreenshotUploading(true);
+    try {
+      const compressed: string[] = [];
+      for (const file of toProcess) {
+        if (!file.type.startsWith('image/')) continue;
+        const dataUrl = await compressScreenshot(file);
+        compressed.push(dataUrl);
+      }
+      if (compressed.length > 0) {
+        setCallScreenshots(prev => [...prev, ...compressed].slice(0, 4));
+      } else {
+        setScreenshotError('Please select valid image screenshot files.');
+      }
+    } catch {
+      setScreenshotError('Could not process one or more screenshot images.');
+    } finally {
+      setScreenshotUploading(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleRemoveScreenshot = (idx: number) => {
+    setCallScreenshots(prev => prev.filter((_, i) => i !== idx));
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -146,7 +220,9 @@ export const StaffDailyReportForm: React.FC<StaffDailyReportFormProps> = ({
         todayFollowUp: Number(todayFollowUp) || 0,
         todayEnquiry: Number(todayEnquiry) || 0,
         todayAdmission: Number(todayAdmission) || 0,
-        notes: teleNotes.trim() || undefined
+        notes: teleNotes.trim() || undefined,
+        callScreenshots: callScreenshots.length > 0 ? callScreenshots : undefined,
+        callScreenshotsUploadedAt: callScreenshots.length > 0 ? Date.now() : undefined
       };
     }
 
@@ -440,6 +516,77 @@ export const StaffDailyReportForm: React.FC<StaffDailyReportFormProps> = ({
                   className="w-full px-3 py-2 text-xs bg-white border border-blue-100 rounded-xl outline-hidden focus:ring-2 focus:ring-blue-500"
                 />
               </div>
+
+              {/* Phone Call Log Screenshot Upload (Strictly visible ONLY to Admins & Admission Officer) */}
+              <div className="p-3.5 bg-white border border-blue-200/80 rounded-2xl space-y-2.5 text-xs">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <span className="font-bold text-slate-900 flex items-center gap-1.5">
+                    <ImagePlus className="w-4 h-4 text-blue-600" />
+                    Phone Call Log Screenshot <span className="text-[10px] font-semibold text-slate-400">(Up to 4)</span>
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-indigo-50 text-indigo-800 px-2 py-0.5 rounded-full border border-indigo-200">
+                    <Lock className="w-2.5 h-2.5" /> Admin &amp; Admission Officer Only
+                  </span>
+                </div>
+
+                <p className="text-[11px] text-slate-500">
+                  Attach phone call history screenshot(s) to verify today&apos;s calls. Only <strong>Admins (Kalaiselvi, Prabu, Vimal)</strong> and the <strong>Admission Officer (Karthick)</strong> can view these screenshots.
+                </p>
+
+                <input
+                  ref={screenshotInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={handleScreenshotUpload}
+                />
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={screenshotUploading || callScreenshots.length >= 4}
+                    onClick={() => screenshotInputRef.current?.click()}
+                    className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <ImagePlus className="w-3.5 h-3.5" />
+                    {screenshotUploading
+                      ? 'Compressing...'
+                      : callScreenshots.length >= 4
+                        ? 'Max 4 Attached'
+                        : 'Upload Call Screenshot(s)'}
+                  </button>
+                  <span className="text-[11px] text-slate-500 font-semibold">
+                    {callScreenshots.length} / 4 attached
+                  </span>
+                </div>
+
+                {screenshotError && (
+                  <p className="text-[11px] text-rose-600 font-semibold">{screenshotError}</p>
+                )}
+
+                {callScreenshots.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {callScreenshots.map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-xl text-[11px] font-bold text-emerald-900"
+                      >
+                        <Lock className="w-3 h-3 text-emerald-600" />
+                        <span>Screenshot #{idx + 1} attached</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveScreenshot(idx)}
+                          className="p-0.5 text-rose-500 hover:text-rose-700 rounded cursor-pointer"
+                          title="Remove screenshot"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -697,6 +844,13 @@ export const StaffDailyReportForm: React.FC<StaffDailyReportFormProps> = ({
                         <p className="text-sm font-bold text-emerald-600">{rep.telecalling.todayAdmission}</p>
                       </div>
                     </div>
+                  )}
+
+                  {rep.telecalling?.callScreenshots && rep.telecalling.callScreenshots.length > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 border border-indigo-200 rounded-xl text-[10px] font-bold text-indigo-800">
+                      <Lock className="w-3 h-3" />
+                      {rep.telecalling.callScreenshots.length} Phone Screenshot(s) Attached (Admin &amp; Admission Officer Only)
+                    </span>
                   )}
 
                   {/* Total Teaching Done Badge */}
