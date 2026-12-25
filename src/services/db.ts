@@ -287,10 +287,10 @@ const KEY_NOTICES = 'csk_notices_v2';
 // Selfie auto-expiry duration: 12 hours
 export const SELFIE_TTL_MS = 12 * 60 * 60 * 1000;
 
-// Legacy mock staff IDs/emails/names & replaced generic accounts that must be removed
-const LEGACY_STAFF_IDS = new Set(['usr-stf-1', 'usr-stf-2', 'usr-stf-3', 'usr-stf-4', 'usr-admin-1', 'usr-gm-1', 'usr-ao-1']);
-const LEGACY_STAFF_EMAILS = new Set(['staff@cskacademy.com', 'admin@cskacademy.com', 'manager@cskacademy.com', 'admission@cskacademy.com']);
-const LEGACY_STAFF_NAMES = new Set(['kavitha r', 'kavitha rajan', 'deepak sundaram', 'logesh kannan', 'kalai sk (admin)', 'operations manager', 'admission officer']);
+// Legacy mock staff IDs/emails/names & replaced/removed accounts
+const LEGACY_STAFF_IDS = new Set(['usr-stf-1', 'usr-stf-2', 'usr-stf-3', 'usr-stf-4', 'usr-admin-1', 'usr-gm-1', 'usr-ao-1', 'usr-mgr-1', 'usr-mgr-2']);
+const LEGACY_STAFF_EMAILS = new Set(['staff@cskacademy.com', 'admin@cskacademy.com', 'manager@cskacademy.com', 'admission@cskacademy.com', 'manager.salem@cskacademy.com', 'manager.kondalampatty@cskacademy.com']);
+const LEGACY_STAFF_NAMES = new Set(['kavitha r', 'kavitha rajan', 'deepak sundaram', 'logesh kannan', 'kalai sk (admin)', 'operations manager', 'admission officer', 'ramesh kumar', 'suresh k']);
 
 export const ROLE_HIERARCHY: { role: UserRole; level: number; label: string; plural: string }[] = [
   { role: 'admin', level: 1, label: 'Admin', plural: 'Admins' },
@@ -674,36 +674,8 @@ const INITIAL_USERS: UserProfile[] = [
   },
 
   // ==========================================================
-  // HIERARCHY LEVEL 3: BRANCH MANAGERS (Per Campus)
+  // HIERARCHY LEVEL 3: BRANCH MANAGERS (Per Campus - added by Admin as needed)
   // ==========================================================
-  {
-    id: 'usr-mgr-1',
-    username: 'branch_manager',
-    managerId: 'BM-001',
-    email: 'manager.salem@cskacademy.com',
-    password: 'branch123',
-    role: 'branch_manager',
-    name: 'Ramesh Kumar',
-    phone: '9845012346',
-    createdAt: '2026-01-05',
-    designation: 'Dadagapatty Branch Manager',
-    branchId: 'dadagapatty',
-    branchName: 'CSK Academy - Dadagapatty, Salem'
-  },
-  {
-    id: 'usr-mgr-2',
-    username: 'manager_kondalampatty',
-    managerId: 'BM-002',
-    email: 'manager.kondalampatty@cskacademy.com',
-    password: 'branch123',
-    role: 'branch_manager',
-    name: 'Suresh K',
-    phone: '9845012399',
-    createdAt: '2026-01-10',
-    designation: 'Kondalampatty Branch Manager',
-    branchId: 'kondalampatty',
-    branchName: 'CSK Academy - Kondalampatty, Salem'
-  },
 
   // ==========================================================
   // HIERARCHY: ADMISSION OFFICER (Karthick - Telecallers Only)

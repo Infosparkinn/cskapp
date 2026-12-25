@@ -49,7 +49,10 @@ assert(
   'All 3 Admins present: Kalaiselvi, Prabu, Vimal'
 );
 assert(managers.some(m => m.name === 'Raja Cyril'), 'Manager Raja Cyril present');
-assert(branchManagers.length >= 1, 'Level 3 (Branch Manager) role exists');
+assert(
+  !branchManagers.some(b => b.id === 'usr-mgr-1' || b.id === 'usr-mgr-2' || b.name === 'Ramesh Kumar' || b.name === 'Suresh K'),
+  'Removed branch managers (Ramesh Kumar, Suresh K) are gone'
+);
 assert(staffList.length === 8, `Exactly 8 new staff members loaded (found ${staffList.length})`);
 
 const expectedEmails = [
