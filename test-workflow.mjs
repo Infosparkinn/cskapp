@@ -53,7 +53,11 @@ assert(
   !branchManagers.some(b => b.id === 'usr-mgr-1' || b.id === 'usr-mgr-2' || b.name === 'Ramesh Kumar' || b.name === 'Suresh K'),
   'Removed branch managers (Ramesh Kumar, Suresh K) are gone'
 );
-assert(staffList.length === 8, `Exactly 8 new staff members loaded (found ${staffList.length})`);
+assert(staffList.length === 9, `All 9 staff accounts loaded (8 staff + Raja Cyril staff login) (found ${staffList.length})`);
+assert(
+  staffList.some(s => s.id === 'usr-stf-raja' && s.username === 'rajacyril_staff' && s.role === 'staff'),
+  'Raja Cyril staff login (rajacyril_staff / INF-NBS-005) present alongside GM-001 manager login'
+);
 
 const expectedEmails = [
   'anand040593@gmail.com',

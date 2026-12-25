@@ -826,6 +826,21 @@ const INITIAL_USERS: UserProfile[] = [
     branchId: 'new_bus_stand',
     branchName: 'InfoSpark Innovation Pvt Ltd - New Bus Stand, Salem'
   },
+  {
+    id: 'usr-stf-raja',
+    username: 'rajacyril_staff',
+    staffId: 'INF-NBS-005',
+    email: 'rajacyril.staff@cskacademy.com',
+    password: 'staff123',
+    role: 'staff',
+    name: 'Raja Cyril',
+    phone: '9845012340',
+    jobRole: 'teaching',
+    designation: 'Trainer (General Manager)',
+    createdAt: '2026-12-25',
+    branchId: 'new_bus_stand',
+    branchName: 'InfoSpark Innovation Pvt Ltd - New Bus Stand, Salem'
+  },
 
   // ==========================================================
   // STUDENTS
