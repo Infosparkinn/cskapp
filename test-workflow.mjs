@@ -287,6 +287,53 @@ assert(priyaRow && priyaRow.totalCalls === 14, `Per-telecaller summary uses veri
 assert(priyaRow && priyaRow.totalDurationSeconds === 101, `Per-telecaller summary uses verified screenshot duration (expected 101s, got ${priyaRow?.totalDurationSeconds})`);
 assert(tcSummary.grandTotals.totalCalls === 14 && tcSummary.grandTotals.totalDurationSeconds === 101, 'Grand totals aggregate calls and duration across telecallers');
 
+// Verify End-of-Day automatic scan eligibility & permanent screenshot deletion
+const beforeEod = new Date(`${todayStr}T17:30:00`); // 5:30 PM
+const atEod = new Date(`${todayStr}T20:05:00`); // 8:05 PM
+assert(
+  dbService.getReportsPendingEndOfDayScan(beforeEod, 20).length === 0,
+  'Today screenshot is NOT auto-deleted before 8:00 PM'
+);
+assert(
+  dbService.getReportsPendingEndOfDayScan(atEod, 20).length === 1,
+  'Today screenshot IS queued for auto-scan & deletion at/after 8:00 PM'
+);
+const eodReport = dbService.saveWorkReport({
+  staffId: 'usr-stf-sonali',
+  staffName: 'SONALI T',
+  branchId: 'new_bus_stand',
+  date: todayStr,
+  reportType: 'telecalling',
+  telecalling: {
+    todayCalls: 12,
+    todayFollowUp: 2,
+    todayEnquiry: 1,
+    todayAdmission: 0,
+    callScreenshots: ['data:image/jpeg;base64,/9j/eodproof'],
+    callScreenshotsUploadedAt: Date.now()
+  }
+});
+const finalizedEod = dbService.finalizeEndOfDayScreenshotScan(eodReport.id, {
+  scannedCalls: 16,
+  scannedDurationSeconds: 245,
+  outgoingCalls: 12,
+  incomingCalls: 4,
+  missedCalls: 0
+});
+assert(
+  finalizedEod &&
+  !finalizedEod.telecalling?.callScreenshots &&
+  finalizedEod.telecalling?.callScreenshotsDeletedReason === 'auto_eod_scanned' &&
+  finalizedEod.telecalling?.callScreenshotsDeletedCount === 1,
+  'End-of-day finalization permanently deletes screenshot images & records deletion metadata'
+);
+assert(
+  finalizedEod?.telecalling?.verifiedCalls === 16 &&
+  finalizedEod?.telecalling?.verifiedDurationSeconds === 245 &&
+  finalizedEod?.telecalling?.verifiedBy === 'Auto-Scan (End of Day)',
+  'End-of-day auto-scan preserves calculated calls & duration after deleting images'
+);
+
 // STAGE 5: OPERATING EXPENSES & MULTI-BRANCH P&L
 console.log('\n--- STAGE 5: EXPENSES & PROFIT & LOSS WORKFLOW ---');
 const exp = dbService.addExpense({

@@ -27,6 +27,7 @@ import {
   splitSecondsToHMS
 } from '../../services/db';
 import { analyzeCallScreenshotsWithOcr } from '../../services/callLogOcr';
+import { runEndOfDayScreenshotAutoScan, type EodScanStatusEvent } from '../../services/callLogAutoProcessor';
 import type { BranchId, CallLogEntry, DailyWorkReport } from '../../types';
 
 interface TelecallerCallSummaryPanelProps {
@@ -47,10 +48,33 @@ export const TelecallerCallSummaryPanel: React.FC<TelecallerCallSummaryPanelProp
   compact = false
 }) => {
   const [activeVerifyReport, setActiveVerifyReport] = useState<DailyWorkReport | null>(null);
+  const [eodStatus, setEodStatus] = useState<EodScanStatusEvent | null>(null);
   const effectiveMonth = selectedMonth !== 'all' ? selectedMonth : undefined;
   const summary = dbService.getTelecallerCallSummary(branchId, selectedDate || undefined, effectiveMonth);
   const { rows, grandTotals } = summary;
   const matchingReports = dbService.getWorkReports(selectedDate || undefined, undefined, branchId, effectiveMonth);
+  const pendingEodReportsCount = matchingReports.filter(rep => (rep.telecalling?.callScreenshots?.length || 0) > 0).length;
+
+  React.useEffect(() => {
+    const handleEodStatus = (e: Event) => {
+      const detail = (e as CustomEvent<EodScanStatusEvent>).detail;
+      if (detail) {
+        setEodStatus(detail);
+        if (!detail.running) {
+          setTimeout(() => setEodStatus(null), 8000);
+        }
+      }
+    };
+    window.addEventListener('educenter-eod-scan-status', handleEodStatus);
+    return () => window.removeEventListener('educenter-eod-scan-status', handleEodStatus);
+  }, []);
+
+  const handleRunEodNow = () => {
+    if (eodStatus?.running) return;
+    if (window.confirm(`Scan all ${pendingEodReportsCount} report(s) with screenshots, save calculated call count & duration, and permanently delete those screenshot images?`)) {
+      runEndOfDayScreenshotAutoScan({ forceAll: true }).catch(() => {});
+    }
+  };
 
   const findBestReportForStaff = (staffId: string): DailyWorkReport | undefined => {
     const staffReps = matchingReports.filter(rep => rep.staffId === staffId && rep.telecalling);
@@ -139,14 +163,47 @@ export const TelecallerCallSummaryPanel: React.FC<TelecallerCallSummaryPanelProp
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleExportSummary}
-          className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer self-start sm:self-auto shrink-0"
-        >
-          <Download className="w-3.5 h-3.5" /> Export Call Summary CSV
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+          {pendingEodReportsCount > 0 && (
+            <button
+              type="button"
+              disabled={Boolean(eodStatus?.running)}
+              onClick={handleRunEodNow}
+              className="px-3 py-2 bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              title="Auto-runs daily at 8:00 PM & for previous days. Tap to scan & delete screenshots now."
+            >
+              {eodStatus?.running ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ScanLine className="w-3.5 h-3.5" />}
+              {eodStatus?.running ? 'Scanning...' : `Scan & Delete (${pendingEodReportsCount})`}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleExportSummary}
+            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" /> Export Call Summary CSV
+          </button>
+        </div>
       </div>
+
+      {eodStatus && (
+        <div className={`p-3 rounded-2xl border text-xs font-semibold flex items-center gap-2 ${
+          eodStatus.running
+            ? 'bg-indigo-50 border-indigo-200 text-indigo-900'
+            : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+        }`}>
+          {eodStatus.running ? (
+            <Loader2 className="w-4 h-4 animate-spin text-indigo-600 shrink-0" />
+          ) : (
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          )}
+          <span>{eodStatus.message}</span>
+        </div>
+      )}
+
+      <p className="text-[11px] text-slate-500 bg-slate-50 border border-slate-100 rounded-xl px-3 py-1.5">
+        Auto-cleanup policy: Call log screenshots are <strong>automatically scanned &amp; permanently deleted at end of day (8:00 PM or next day open)</strong>. Calculated call totals &amp; durations remain saved.
+      </p>
 
       {/* Grand Total KPI Strip */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">

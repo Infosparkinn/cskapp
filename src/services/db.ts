@@ -431,6 +431,55 @@ function mergeAttendanceRecords(localList: StaffAttendance[], cloudList: StaffAt
   return Array.from(byId.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
 }
 
+// Merge local & cloud work reports while ensuring EOD auto-deleted call screenshots stay deleted
+function mergeWorkReports(localList: DailyWorkReport[], cloudList: DailyWorkReport[]): DailyWorkReport[] {
+  const byId = new Map<string, DailyWorkReport>();
+  const mergePair = (a: DailyWorkReport, b: DailyWorkReport): DailyWorkReport => {
+    const newer = (b.timestamp || 0) >= (a.timestamp || 0) ? b : a;
+    const older = newer === b ? a : b;
+    const merged: DailyWorkReport = { ...older, ...newer };
+
+    const aTele = a.telecalling;
+    const bTele = b.telecalling;
+    if (aTele || bTele) {
+      const nTele = newer.telecalling || older.telecalling!;
+      const oTele = older.telecalling || newer.telecalling!;
+      const mergedTele = { ...oTele, ...nTele };
+
+      if (aTele?.callScreenshotsDeletedReason || bTele?.callScreenshotsDeletedReason) {
+        delete mergedTele.callScreenshots;
+        delete mergedTele.callScreenshotsUploadedAt;
+        mergedTele.callScreenshotsDeletedReason = aTele?.callScreenshotsDeletedReason || bTele?.callScreenshotsDeletedReason;
+        mergedTele.callScreenshotsAutoDeletedAt = aTele?.callScreenshotsAutoDeletedAt || bTele?.callScreenshotsAutoDeletedAt;
+        mergedTele.callScreenshotsDeletedCount = aTele?.callScreenshotsDeletedCount || bTele?.callScreenshotsDeletedCount;
+      }
+      if (aTele?.verifiedAt || bTele?.verifiedAt) {
+        const latestVer = (bTele?.verifiedAt || 0) >= (aTele?.verifiedAt || 0) ? bTele! : aTele!;
+        mergedTele.verifiedCalls = latestVer.verifiedCalls;
+        mergedTele.verifiedDurationSeconds = latestVer.verifiedDurationSeconds;
+        mergedTele.outgoingCalls = latestVer.outgoingCalls;
+        mergedTele.incomingCalls = latestVer.incomingCalls;
+        mergedTele.missedCalls = latestVer.missedCalls;
+        mergedTele.callLogEntries = latestVer.callLogEntries;
+        mergedTele.verifiedBy = latestVer.verifiedBy;
+        mergedTele.verifiedAt = latestVer.verifiedAt;
+      }
+      merged.telecalling = mergedTele;
+    }
+    return merged;
+  };
+
+  for (const item of localList) {
+    if (item && item.id) byId.set(item.id, item);
+  }
+  for (const item of cloudList) {
+    if (!item || !item.id) continue;
+    const existing = byId.get(item.id);
+    byId.set(item.id, existing ? mergePair(existing, item) : item);
+  }
+  return Array.from(byId.values()).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+}
+
 // Helper to purge any selfies older than 12 hours
 function purgeExpiredSelfiesInList(list: StaffAttendance[], now = Date.now()): { list: StaffAttendance[]; changedIds: string[] } {
   const changedIds: string[] = [];
@@ -1672,6 +1721,86 @@ export const dbService = {
     return updated;
   },
 
+  // Returns telecaller reports whose screenshots are due for End-of-Day auto-scan & deletion:
+  // - Any report from a previous date (report.date < today), OR
+  // - Today's report when local hour >= eodHour (default 20 = 8:00 PM), OR
+  // - All reports with screenshots when forceAll === true
+  getReportsPendingEndOfDayScan(now: Date = new Date(), eodHour = 20, forceAll = false): DailyWorkReport[] {
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const isPastEodToday = now.getHours() >= eodHour;
+    const list = loadFromStorage<DailyWorkReport[]>(KEY_WORK_REPORTS, INITIAL_WORK_REPORTS);
+    return list.filter(r => {
+      const screenshots = r.telecalling?.callScreenshots;
+      if (!screenshots || screenshots.length === 0) return false;
+      if (forceAll) return true;
+      if (r.date < today) return true;
+      if (r.date === today && isPastEodToday) return true;
+      return false;
+    });
+  },
+
+  // Saves end-of-day OCR calculated totals AND permanently purges screenshot images from localStorage & Firestore
+  finalizeEndOfDayScreenshotScan(
+    reportId: string,
+    payload: {
+      scannedCalls: number;
+      scannedDurationSeconds: number;
+      outgoingCalls?: number;
+      incomingCalls?: number;
+      missedCalls?: number;
+      callLogEntries?: CallLogEntry[];
+    }
+  ): DailyWorkReport | null {
+    const list = loadFromStorage<DailyWorkReport[]>(KEY_WORK_REPORTS, INITIAL_WORK_REPORTS);
+    const idx = list.findIndex(r => r.id === reportId);
+    if (idx === -1) return null;
+
+    const existing = list[idx];
+    const currentTele = existing.telecalling || {
+      todayCalls: 0,
+      todayFollowUp: 0,
+      todayEnquiry: 0,
+      todayAdmission: 0
+    };
+    const deletedCount = currentTele.callScreenshots?.length || 0;
+    const alreadyManuallyVerified =
+      currentTele.verifiedBy &&
+      currentTele.verifiedBy !== 'Auto-Scan (End of Day)' &&
+      (currentTele.verifiedCalls !== undefined || currentTele.verifiedDurationSeconds !== undefined);
+
+    const nextTele = { ...currentTele };
+    // Preserve manual Admin/Admission Officer verification if already completed; otherwise save OCR totals
+    if (!alreadyManuallyVerified) {
+      // Never zero out a valid report if OCR could not read any rows
+      nextTele.verifiedCalls = payload.scannedCalls > 0 ? Math.round(payload.scannedCalls) : (currentTele.todayCalls || 0);
+      nextTele.verifiedDurationSeconds = Math.max(0, Math.round(payload.scannedDurationSeconds));
+      if (payload.outgoingCalls !== undefined && payload.outgoingCalls > 0) nextTele.outgoingCalls = payload.outgoingCalls;
+      if (payload.incomingCalls !== undefined && payload.incomingCalls > 0) nextTele.incomingCalls = payload.incomingCalls;
+      if (payload.missedCalls !== undefined && payload.missedCalls > 0) nextTele.missedCalls = payload.missedCalls;
+      if (payload.callLogEntries && payload.callLogEntries.length > 0) nextTele.callLogEntries = payload.callLogEntries;
+      nextTele.verifiedBy = 'Auto-Scan (End of Day)';
+      nextTele.verifiedAt = Date.now();
+    }
+
+    // Permanently delete screenshot images
+    delete nextTele.callScreenshots;
+    delete nextTele.callScreenshotsUploadedAt;
+    nextTele.callScreenshotsDeletedReason = 'auto_eod_scanned';
+    nextTele.callScreenshotsAutoDeletedAt = Date.now();
+    nextTele.callScreenshotsDeletedCount = (currentTele.callScreenshotsDeletedCount || 0) + deletedCount;
+
+    const updated: DailyWorkReport = {
+      ...existing,
+      telecalling: nextTele
+    };
+
+    list[idx] = updated;
+    saveToStorage(KEY_WORK_REPORTS, list);
+    // Use merge: false so the screenshot data is completely removed in Firestore cloud too
+    replaceDocumentInCloud('work_reports', updated.id, updated);
+    return updated;
+  },
+
   // Per-telecaller total calls & call duration aggregation (for Admin & Admission Officer)
   getTelecallerCallSummary(
     branchId?: BranchId | 'all',
@@ -2049,7 +2178,11 @@ export const dbService = {
       }
       const cloudReports = await fetchCollectionFromCloud('work_reports');
       if (cloudReports !== null) {
-        saveToStorage(KEY_WORK_REPORTS, cloudReports);
+        const localReports = loadFromStorage<DailyWorkReport[]>(KEY_WORK_REPORTS, INITIAL_WORK_REPORTS);
+        const merged = cloudReports.length > 0
+          ? mergeWorkReports(localReports, cloudReports as DailyWorkReport[])
+          : [];
+        saveToStorage(KEY_WORK_REPORTS, merged);
       }
       const cloudManagerReports = await fetchCollectionFromCloud('manager_reports');
       if (cloudManagerReports !== null) {
@@ -2733,7 +2866,11 @@ export const dbService = {
 
     const unsubReports = subscribeToCloudCollection('work_reports', (cloudReports) => {
       if (cloudReports) {
-        localStorage.setItem(KEY_WORK_REPORTS, JSON.stringify(cloudReports));
+        const localReports = loadFromStorage<DailyWorkReport[]>(KEY_WORK_REPORTS, INITIAL_WORK_REPORTS);
+        const merged = cloudReports.length > 0
+          ? mergeWorkReports(localReports, cloudReports as DailyWorkReport[])
+          : [];
+        localStorage.setItem(KEY_WORK_REPORTS, JSON.stringify(merged));
         window.dispatchEvent(new Event('educenter-db-change'));
       }
     });

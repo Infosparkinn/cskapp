@@ -609,6 +609,12 @@ export const AdmissionOfficerDashboard: React.FC = () => {
                         </div>
                       </div>
                     )}
+                    {tc?.callScreenshotsDeletedReason === 'auto_eod_scanned' && (!tc.callScreenshots || tc.callScreenshots.length === 0) && (
+                      <div className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-xl text-[10px] font-semibold text-slate-600">
+                        <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                        {tc.callScreenshotsDeletedCount || 1} Screenshot(s) auto-scanned &amp; permanently deleted (End of Day)
+                      </div>
+                    )}
                   </div>
                 );
               })}

@@ -191,6 +191,9 @@ export interface TelecallingReport {
   // Phone call log screenshot proof (strictly visible ONLY to Admins & Admission Officer)
   callScreenshots?: string[];
   callScreenshotsUploadedAt?: number;
+  callScreenshotsAutoDeletedAt?: number;
+  callScreenshotsDeletedReason?: 'auto_eod_scanned';
+  callScreenshotsDeletedCount?: number;
 }
 
 export interface TeachingReportItem {

@@ -849,7 +849,13 @@ export const StaffDailyReportForm: React.FC<StaffDailyReportFormProps> = ({
                   {rep.telecalling?.callScreenshots && rep.telecalling.callScreenshots.length > 0 && (
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 border border-indigo-200 rounded-xl text-[10px] font-bold text-indigo-800">
                       <Lock className="w-3 h-3" />
-                      {rep.telecalling.callScreenshots.length} Phone Screenshot(s) Attached (Admin &amp; Admission Officer Only)
+                      {rep.telecalling.callScreenshots.length} Phone Screenshot(s) Attached (Auto-scans &amp; deletes end of day)
+                    </span>
+                  )}
+                  {rep.telecalling?.callScreenshotsDeletedReason === 'auto_eod_scanned' && (!rep.telecalling.callScreenshots || rep.telecalling.callScreenshots.length === 0) && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-xl text-[10px] font-semibold text-slate-600">
+                      <CheckCircle className="w-3 h-3 text-emerald-600" />
+                      {rep.telecalling.callScreenshotsDeletedCount || 1} Screenshot(s) auto-scanned &amp; deleted (End of Day)
                     </span>
                   )}
 

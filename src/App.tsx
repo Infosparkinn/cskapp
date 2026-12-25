@@ -10,6 +10,7 @@ import { StaffDashboard } from './components/staff/StaffDashboard';
 import { StudentDashboard } from './components/student/StudentDashboard';
 import { AdmissionOfficerDashboard } from './components/admission/AdmissionOfficerDashboard';
 import { dbService } from './services/db';
+import { runEndOfDayScreenshotAutoScan } from './services/callLogAutoProcessor';
 
 export const App: React.FC = () => {
   const { currentUser, role } = useAuth();
@@ -30,6 +31,22 @@ export const App: React.FC = () => {
       if (cleanup) cleanup();
     };
   }, []);
+
+  // End-of-Day automatic OCR scan & screenshot deletion for Admins & Admission Officer
+  // (processes previous-day screenshots immediately, or today's screenshots at/after 8:00 PM)
+  useEffect(() => {
+    if (role !== 'admin' && role !== 'admission_officer') return;
+    const initTimer = setTimeout(() => {
+      runEndOfDayScreenshotAutoScan().catch(() => {});
+    }, 2500);
+    const eodTimer = setInterval(() => {
+      runEndOfDayScreenshotAutoScan().catch(() => {});
+    }, 5 * 60 * 1000);
+    return () => {
+      clearTimeout(initTimer);
+      clearInterval(eodTimer);
+    };
+  }, [role]);
 
   if (!currentUser) {
     return <LoginScreen />;
