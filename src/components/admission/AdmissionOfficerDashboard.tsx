@@ -22,19 +22,21 @@ import {
   ShieldCheck,
   Image as ImageIcon,
   X,
-  ScanLine
+  ScanLine,
+  ClipboardList
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { dbService, BRANCHES, getTodayDate, downloadCSV, formatCallDuration } from '../../services/db';
 import { CRMManager } from '../crm/CRMManager';
 import { NoticeBoardManager } from '../erp/NoticeBoardManager';
 import { StaffAttendanceCard } from '../staff/StaffAttendanceCard';
+import { StaffDailyReportForm } from '../staff/StaffDailyReportForm';
 import { TelecallerCallSummaryPanel, CallDurationVerifyModal } from '../common/TelecallerCallSummaryPanel';
 import type { BranchId, DailyWorkReport } from '../../types';
 
 export const AdmissionOfficerDashboard: React.FC = () => {
   const { currentUser } = useAuth();
-  const [activeTab, setActiveTab] = useState<'overview' | 'crm' | 'telecallers' | 'reports' | 'attendance' | 'notices'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'my_report' | 'crm' | 'telecallers' | 'reports' | 'attendance' | 'notices'>('overview');
   const [selectedBranch, setSelectedBranch] = useState<BranchId | 'all'>('all');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [selectedDate, setSelectedDate] = useState<string>('');
@@ -212,6 +214,7 @@ export const AdmissionOfficerDashboard: React.FC = () => {
         <div className="relative z-10 mt-5 flex items-center gap-1 bg-black/20 p-1.5 rounded-2xl max-w-full border border-white/15 overflow-x-auto no-scrollbar">
           {[
             { key: 'overview', label: 'Overview & KPIs', icon: BarChart3 },
+            { key: 'my_report', label: 'My Work Report', icon: ClipboardList },
             { key: 'crm', label: 'CRM & Follow-ups', icon: PhoneCall },
             { key: 'telecallers', label: `Telecaller Staff (${telecallers.length})`, icon: Users },
             { key: 'reports', label: `Telecaller Reports (${telecallerReports.length})`, icon: FileText },
@@ -238,7 +241,7 @@ export const AdmissionOfficerDashboard: React.FC = () => {
       </div>
 
       {/* Shared Filters Bar (Branch, Month, Date) */}
-      {activeTab !== 'crm' && activeTab !== 'notices' && (
+      {activeTab !== 'crm' && activeTab !== 'notices' && activeTab !== 'my_report' && (
         <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1.5 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-200">
@@ -371,6 +374,16 @@ export const AdmissionOfficerDashboard: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* TAB: ADMISSION OFFICER'S OWN DAILY WORK REPORT (same form as Staff) */}
+      {activeTab === 'my_report' && (
+        <StaffDailyReportForm
+          staffId={currentUser.id}
+          staffName={currentUser.name}
+          branchId={currentUser.branchId}
+          defaultJobRole="telecalling"
+        />
       )}
 
       {/* TAB 2: CRM & FOLLOW-UPS */}
