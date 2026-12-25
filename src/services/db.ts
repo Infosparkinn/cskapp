@@ -702,9 +702,9 @@ const INITIAL_USERS: UserProfile[] = [
     role: 'staff',
     name: 'Aswini G.V',
     phone: '9092422374',
-    jobRole: 'teaching',
+    jobRole: 'both',
     qualification: 'MCA',
-    designation: 'Trainer',
+    designation: 'Trainer & Telecaller',
     createdAt: '2026-12-25',
     branchId: 'kondalampatty',
     branchName: 'CSK Academy - Kondalampatty, Salem'

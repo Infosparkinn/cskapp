@@ -74,7 +74,11 @@ assert(
 const admissionOfficers = dbService.getAdmissionOfficerList();
 assert(admissionOfficers.some(a => a.name === 'Karthick'), 'Admission Officer Karthick present');
 const telecallers = dbService.getTelecallerList();
-assert(telecallers.length === 4, `Admission Officer scope strictly matches 4 telecallers (found ${telecallers.length})`);
+assert(telecallers.length === 5, `Admission Officer scope strictly matches 5 telecallers (incl. Aswini G.V) (found ${telecallers.length})`);
+assert(
+  telecallers.some(t => t.id === 'usr-stf-aswini' && t.jobRole === 'both'),
+  'Aswini G.V is included as Trainer & Telecaller (both)'
+);
 assert(
   telecallers.every(t => t.jobRole === 'telecalling' || t.jobRole === 'both'),
   'Telecaller list excludes Trainer-only staff'
