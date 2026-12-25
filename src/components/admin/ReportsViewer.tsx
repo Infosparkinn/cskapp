@@ -19,12 +19,14 @@ import {
   Camera,
   Lock,
   ExternalLink,
-  X
+  X,
+  ScanLine
 } from 'lucide-react';
-import { dbService, getTodayDate, BRANCHES, downloadCSV } from '../../services/db';
+import { dbService, getTodayDate, BRANCHES, downloadCSV, formatCallDuration } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
 import type { DailyWorkReport, StudentAttendance, ManagerDailyReport, BranchId, StaffAttendance } from '../../types';
 import { LeavesPermissionsManager } from '../common/LeavesPermissionsManager';
+import { TelecallerCallSummaryPanel, CallDurationVerifyModal } from '../common/TelecallerCallSummaryPanel';
 
 export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initialMonth?: string; viewerRole?: 'admin' | 'manager' | 'branch_manager' | 'admission_officer' }> = ({ 
   initialBranch = 'all',
@@ -52,6 +54,7 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
     title: string;
     subtitle: string;
   } | null>(null);
+  const [verifyReport, setVerifyReport] = useState<DailyWorkReport | null>(null);
   const [dbVersion, setDbVersion] = useState(0);
 
   const closeAndDeleteSelfie = () => {
@@ -137,7 +140,7 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
 
   workReports.forEach(r => {
     if (r.telecalling) {
-      totalCalls += r.telecalling.todayCalls || 0;
+      totalCalls += r.telecalling.verifiedCalls !== undefined ? r.telecalling.verifiedCalls : (r.telecalling.todayCalls || 0);
       totalFollowUp += r.telecalling.todayFollowUp || 0;
       totalEnquiries += r.telecalling.todayEnquiry || 0;
       totalAdmissions += r.telecalling.todayAdmission || 0;
@@ -151,9 +154,12 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
   });
 
   const exportWorkReportsCSV = () => {
-    const headers = ['Report ID', 'Branch', 'Date', 'Staff Name', 'Job Type', 'Calls', 'Follow Up', 'Enquiry', 'Admission', 'Call Screenshots', 'Total Teaching Done', 'Teaching Details', 'Remarks'];
+    const headers = ['Report ID', 'Branch', 'Date', 'Staff Name', 'Job Type', 'Effective Calls', 'Reported Calls', 'Total Call Duration', 'Avg Call Duration', 'Follow Up', 'Enquiry', 'Admission', 'Call Screenshots', 'Verified By', 'Total Teaching Done', 'Teaching Details', 'Remarks'];
     const rows = workReports.map(r => {
       const b = BRANCHES.find(br => br.id === r.branchId);
+      const tc = r.telecalling;
+      const effCalls = tc?.verifiedCalls !== undefined ? tc.verifiedCalls : (tc?.todayCalls || 0);
+      const effDur = tc?.verifiedDurationSeconds !== undefined ? tc.verifiedDurationSeconds : (tc?.totalCallDurationSeconds || 0);
       const teachDetails = r.teachingItems 
         ? r.teachingItems.map(ti => `${ti.courseName} (${ti.studentCount || 0} students: ${Array.isArray(ti.studentNames) ? ti.studentNames.join(';') : ''}) - Topic: ${ti.topicCovered || ''}`).join(' | ')
         : 'N/A';
@@ -163,11 +169,15 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
         r.date,
         r.staffName,
         r.reportType,
-        r.telecalling?.todayCalls || 0,
-        r.telecalling?.todayFollowUp || 0,
-        r.telecalling?.todayEnquiry || 0,
-        r.telecalling?.todayAdmission || 0,
-        r.telecalling?.callScreenshots?.length ? `Yes (${r.telecalling.callScreenshots.length})` : 'No',
+        effCalls,
+        tc?.todayCalls || 0,
+        formatCallDuration(effDur),
+        formatCallDuration(effCalls > 0 ? Math.round(effDur / effCalls) : 0),
+        tc?.todayFollowUp || 0,
+        tc?.todayEnquiry || 0,
+        tc?.todayAdmission || 0,
+        tc?.callScreenshots?.length ? `Yes (${tc.callScreenshots.length})` : 'No',
+        tc?.verifiedBy || 'Not Verified',
         r.totalTeachingSummary || 'N/A',
         teachDetails,
         r.overallRemarks || ''
@@ -575,7 +585,16 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
       ) : (
       <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs space-y-4">
         {reportSection === 'work_reports' ? (
-          <div>
+          <div className="space-y-4">
+            {canViewCallScreenshots && (
+              <TelecallerCallSummaryPanel
+                branchId={selectedBranch}
+                selectedDate={selectedDate || undefined}
+                selectedMonth={selectedMonth}
+                viewerRole={effectiveRole === 'admin' ? 'admin' : 'admission_officer'}
+              />
+            )}
+
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 mb-3">
               <h3 className="font-bold text-slate-900 text-sm">
                 Staff Daily Reports ({workReports.length} records)
@@ -616,58 +635,91 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
                       </div>
 
                       {/* Telecalling Box */}
-                      {report.telecalling && (
+                      {report.telecalling && (() => {
+                        const tc = report.telecalling;
+                        const effCalls = tc.verifiedCalls !== undefined ? tc.verifiedCalls : (tc.todayCalls || 0);
+                        const effDur = tc.verifiedDurationSeconds !== undefined ? tc.verifiedDurationSeconds : (tc.totalCallDurationSeconds || 0);
+                        const avgDur = effCalls > 0 ? Math.round(effDur / effCalls) : 0;
+                        const isVerified = tc.verifiedCalls !== undefined || tc.verifiedDurationSeconds !== undefined;
+                        return (
                         <div className="bg-white p-3 rounded-xl border border-slate-100">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700 mb-2">
-                            <PhoneCall className="w-3.5 h-3.5" />
-                            <span>Telecalling Performance</span>
+                          <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
+                            <div className="flex items-center gap-1.5 text-xs font-bold text-blue-700 flex-wrap">
+                              <PhoneCall className="w-3.5 h-3.5" />
+                              <span>Telecalling Performance</span>
+                              {isVerified && (
+                                <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-200">
+                                  <CheckCircle className="w-3 h-3" /> Verified by {tc.verifiedBy || 'Admin'}
+                                </span>
+                              )}
+                            </div>
+                            {canViewCallScreenshots && (
+                              <button
+                                type="button"
+                                onClick={() => setVerifyReport(report)}
+                                className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                              >
+                                <ScanLine className="w-3 h-3" />
+                                {tc.callScreenshots?.length ? 'Calculate from Screenshot' : 'Verify Calls & Duration'}
+                              </button>
+                            )}
                           </div>
-                          <div className="grid grid-cols-4 gap-2 text-center text-xs">
+                          <div className={`grid ${canViewCallScreenshots ? 'grid-cols-2 sm:grid-cols-5' : 'grid-cols-4'} gap-2 text-center text-xs`}>
                             <div className="bg-blue-50/50 p-2 rounded-lg">
                               <p className="text-[10px] text-slate-400">Calls</p>
-                              <p className="text-base font-bold text-blue-700">{report.telecalling.todayCalls}</p>
+                              <p className="text-base font-bold text-blue-700">{effCalls}</p>
+                              {tc.verifiedCalls !== undefined && tc.verifiedCalls !== tc.todayCalls && (
+                                <p className="text-[9px] text-slate-400">rep: {tc.todayCalls}</p>
+                              )}
                             </div>
+                            {canViewCallScreenshots && (
+                              <div className="bg-indigo-50/70 p-2 rounded-lg border border-indigo-200">
+                                <p className="text-[10px] text-indigo-700 font-bold">Duration</p>
+                                <p className="text-sm font-black text-indigo-950 font-mono mt-0.5">{formatCallDuration(effDur)}</p>
+                                <p className="text-[9px] text-indigo-600 font-mono">Avg: {formatCallDuration(avgDur)}</p>
+                              </div>
+                            )}
                             <div className="bg-amber-50/50 p-2 rounded-lg">
                               <p className="text-[10px] text-slate-400">Follow-up</p>
-                              <p className="text-base font-bold text-amber-700">{report.telecalling.todayFollowUp}</p>
+                              <p className="text-base font-bold text-amber-700">{tc.todayFollowUp}</p>
                             </div>
                             <div className="bg-purple-50/50 p-2 rounded-lg">
                               <p className="text-[10px] text-slate-400">Enquiry</p>
-                              <p className="text-base font-bold text-purple-700">{report.telecalling.todayEnquiry}</p>
+                              <p className="text-base font-bold text-purple-700">{tc.todayEnquiry}</p>
                             </div>
                             <div className="bg-emerald-50/50 p-2 rounded-lg">
                               <p className="text-[10px] text-slate-400">Admission</p>
-                              <p className="text-base font-bold text-emerald-700">{report.telecalling.todayAdmission}</p>
+                              <p className="text-base font-bold text-emerald-700">{tc.todayAdmission}</p>
                             </div>
                           </div>
-                          {report.telecalling.notes && (
+                          {tc.notes && (
                             <p className="text-[11px] text-slate-600 mt-2 bg-slate-50 p-2 rounded-lg">
-                              <span className="font-semibold text-slate-700">Notes:</span> {report.telecalling.notes}
+                              <span className="font-semibold text-slate-700">Notes:</span> {tc.notes}
                             </p>
                           )}
 
                           {/* Phone Call Log Screenshots — Strictly visible ONLY to Admins & Admission Officer */}
-                          {report.telecalling.callScreenshots && report.telecalling.callScreenshots.length > 0 && (
+                          {tc.callScreenshots && tc.callScreenshots.length > 0 && (
                             canViewCallScreenshots ? (
                               <div className="mt-2.5 pt-2.5 border-t border-slate-100 space-y-1.5">
                                 <div className="flex items-center justify-between flex-wrap gap-1">
                                   <span className="text-[10px] font-extrabold uppercase text-indigo-800 flex items-center gap-1">
                                     <Lock className="w-3 h-3 text-indigo-600" />
-                                    Phone Call Log Screenshots ({report.telecalling.callScreenshots.length})
+                                    Phone Call Log Screenshots ({tc.callScreenshots.length})
                                   </span>
                                   <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full border border-indigo-200">
                                     Admin &amp; Admission Officer Only
                                   </span>
                                 </div>
                                 <div className="flex flex-wrap gap-2">
-                                  {report.telecalling.callScreenshots.map((src, sIdx) => (
+                                  {tc.callScreenshots.map((src, sIdx) => (
                                     <button
                                       key={sIdx}
                                       type="button"
                                       onClick={() => setPreviewScreenshot({
                                         src,
                                         title: `${report.staffName} — Call Log Screenshot #${sIdx + 1}`,
-                                        subtitle: `${report.date} • ${report.telecalling?.todayCalls || 0} calls • ${rBranch?.location || 'Salem'}`
+                                        subtitle: `${report.date} • ${effCalls} calls • ${rBranch?.location || 'Salem'}`
                                       })}
                                       className="group relative rounded-xl overflow-hidden border border-indigo-200 hover:border-indigo-400 bg-slate-900 shadow-2xs cursor-pointer transition-all"
                                       title="Tap to inspect full call log screenshot"
@@ -687,12 +739,13 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
                             ) : (
                               <div className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 bg-indigo-50 border border-indigo-200 rounded-xl text-[10px] font-bold text-indigo-800">
                                 <Lock className="w-3 h-3" />
-                                {report.telecalling.callScreenshots.length} Phone Screenshot(s) Attached (Admin &amp; Admission Officer Only)
+                                {tc.callScreenshots.length} Phone Screenshot(s) Attached (Admin &amp; Admission Officer Only)
                               </div>
                             )
                           )}
                         </div>
-                      )}
+                        );
+                      })()}
 
                       {/* Total Teaching Done Summary */}
                       {report.totalTeachingSummary && (
@@ -1161,6 +1214,16 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
             </div>
           </div>
         </div>
+      )}
+
+      {/* Call Count & Duration OCR Calculator Modal */}
+      {canViewCallScreenshots && verifyReport && (
+        <CallDurationVerifyModal
+          report={verifyReport}
+          verifierName={currentUser?.name || (effectiveRole === 'admin' ? 'Admin' : 'Admission Officer')}
+          onClose={() => setVerifyReport(null)}
+          onSaved={() => setDbVersion(v => v + 1)}
+        />
       )}
     </div>
   );

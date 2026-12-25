@@ -161,11 +161,32 @@ export interface StudentAttendance {
   timestamp: number;
 }
 
+export interface CallLogEntry {
+  id: string;
+  contactName: string;
+  phoneNumber?: string;
+  callType: 'outgoing' | 'incoming' | 'missed';
+  callCount: number; // Supports grouped dialer entries like "Karthick Csk (4)"
+  durationSeconds: number;
+  time?: string;
+}
+
 export interface TelecallingReport {
   todayCalls: number;
   todayFollowUp: number;
   todayEnquiry: number;
   todayAdmission: number;
+  // Duration & call type breakdown
+  totalCallDurationSeconds?: number;
+  outgoingCalls?: number;
+  incomingCalls?: number;
+  missedCalls?: number;
+  callLogEntries?: CallLogEntry[];
+  // Admin / Admission Officer screenshot verification overrides
+  verifiedCalls?: number;
+  verifiedDurationSeconds?: number;
+  verifiedBy?: string;
+  verifiedAt?: number;
   notes?: string;
   // Phone call log screenshot proof (strictly visible ONLY to Admins & Admission Officer)
   callScreenshots?: string[];

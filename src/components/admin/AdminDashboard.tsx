@@ -52,7 +52,8 @@ import { PayrollManager } from '../payroll/PayrollManager';
 import { LMSManager } from '../lms/LMSManager';
 import { IMSManager } from '../ims/IMSManager';
 import { NoticeBoardManager } from '../erp/NoticeBoardManager';
-import { dbService, getTodayDate, BRANCHES, downloadCSV, getRoleLabel } from '../../services/db';
+import { TelecallerCallSummaryPanel } from '../common/TelecallerCallSummaryPanel';
+import { dbService, getTodayDate, BRANCHES, downloadCSV, getRoleLabel, formatCallDuration } from '../../services/db';
 import { getLastCloudSyncError } from '../../services/firebase';
 import { useAuth } from '../../context/AuthContext';
 import type { CenterStats, BranchId, Course, CourseType, AttendanceLocation } from '../../types';
@@ -468,9 +469,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
 
   const handleExportWorkReports = () => {
     const list = dbService.getWorkReports(undefined, undefined, currentBranch, selectedMonth !== 'all' ? selectedMonth : undefined);
-    const headers = ['Report ID', 'Branch', 'Date', 'Staff Name', 'Job Type', 'Calls', 'Follow Up', 'Enquiry', 'Admission', 'Call Screenshots', 'Total Teaching Done', 'Teaching Details', 'Remarks'];
+    const headers = ['Report ID', 'Branch', 'Date', 'Staff Name', 'Job Type', 'Effective Calls', 'Reported Calls', 'Total Call Duration', 'Avg Call Duration', 'Follow Up', 'Enquiry', 'Admission', 'Call Screenshots', 'Verified By', 'Total Teaching Done', 'Teaching Details', 'Remarks'];
     const rows = list.map(r => {
       const b = BRANCHES.find(br => br.id === r.branchId);
+      const tc = r.telecalling;
+      const effCalls = tc?.verifiedCalls !== undefined ? tc.verifiedCalls : (tc?.todayCalls || 0);
+      const effDur = tc?.verifiedDurationSeconds !== undefined ? tc.verifiedDurationSeconds : (tc?.totalCallDurationSeconds || 0);
       const teachDetails = r.teachingItems 
         ? r.teachingItems.map(ti => `${ti.courseName} (${ti.studentCount || 0} students: ${Array.isArray(ti.studentNames) ? ti.studentNames.join(';') : ''}) - Topic: ${ti.topicCovered || ''}`).join(' | ')
         : 'N/A';
@@ -480,11 +484,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
         r.date,
         r.staffName,
         r.reportType,
-        r.telecalling?.todayCalls || 0,
-        r.telecalling?.todayFollowUp || 0,
-        r.telecalling?.todayEnquiry || 0,
-        r.telecalling?.todayAdmission || 0,
-        r.telecalling?.callScreenshots?.length ? `Yes (${r.telecalling.callScreenshots.length})` : 'No',
+        effCalls,
+        tc?.todayCalls || 0,
+        formatCallDuration(effDur),
+        formatCallDuration(effCalls > 0 ? Math.round(effDur / effCalls) : 0),
+        tc?.todayFollowUp || 0,
+        tc?.todayEnquiry || 0,
+        tc?.todayAdmission || 0,
+        tc?.callScreenshots?.length ? `Yes (${tc.callScreenshots.length})` : 'No',
+        tc?.verifiedBy || 'Not Verified',
         r.totalTeachingSummary || 'N/A',
         teachDetails,
         r.overallRemarks || ''
@@ -1082,6 +1090,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
               </div>
             </div>
           </div>
+
+          {/* Per-Telecaller Total Calls & Call Duration Summary (calculated from submitted screenshots) */}
+          <TelecallerCallSummaryPanel
+            branchId={currentBranch}
+            selectedMonth={selectedMonth}
+            viewerRole="admin"
+          />
+
           {/* ALL STAFF AND STUDENT DETAILS MASTER DIRECTORY */}
           <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">

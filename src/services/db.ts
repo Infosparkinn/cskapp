@@ -6,6 +6,7 @@ import type {
   LeaveType,
   StudentAttendance, 
   DailyWorkReport,
+  CallLogEntry,
   ManagerDailyReport,
   Course,
   CourseType,
@@ -76,6 +77,124 @@ export function calculateShiftHours(loginTime?: string, logoutTime?: string): st
   } catch {
     return 'Completed';
   }
+}
+
+// ==========================================
+// TELECALLING CALL DURATION HELPERS
+// ==========================================
+export function formatCallDuration(totalSeconds?: number): string {
+  const secs = Math.max(0, Math.round(Number(totalSeconds) || 0));
+  if (secs === 0) return '0s';
+  const h = Math.floor(secs / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  const s = secs % 60;
+  if (h > 0) {
+    return `${h}h ${m}m${s > 0 ? ` ${s}s` : ''}`;
+  }
+  if (m > 0) {
+    return `${m}m${s > 0 ? ` ${s}s` : ''}`;
+  }
+  return `${s}s`;
+}
+
+export function splitSecondsToHMS(totalSeconds?: number): { hours: number; minutes: number; seconds: number } {
+  const secs = Math.max(0, Math.round(Number(totalSeconds) || 0));
+  return {
+    hours: Math.floor(secs / 3600),
+    minutes: Math.floor((secs % 3600) / 60),
+    seconds: secs % 60
+  };
+}
+
+/**
+ * Parses human-friendly duration strings (including Android/Samsung dialer style) into total seconds.
+ * Supports:
+ *   - "1 min 41 secs", "2 hrs 15 mins 10 sec", "1m 41s", "45s", "3m"
+ *   - "01:41" (mm:ss), "1:02:15" (hh:mm:ss)
+ *   - Sums separated by "+", ",", or newlines: "1m 41s + 3m 20s + 45s"
+ *   - Plain number interpreted as minutes (e.g. "12" => 720s)
+ */
+export function parseDurationTextToSeconds(input: string): number {
+  if (!input || !input.trim()) return 0;
+  const parts = input.split(/[+,\n;]+/).map(p => p.trim()).filter(Boolean);
+  let total = 0;
+
+  for (const part of parts) {
+    const clean = part.toLowerCase();
+    // Format hh:mm:ss or mm:ss
+    const colonMatch = clean.match(/^(\d+):(\d{1,2})(?::(\d{1,2}))?$/);
+    if (colonMatch) {
+      if (colonMatch[3] !== undefined) {
+        total += parseInt(colonMatch[1], 10) * 3600 + parseInt(colonMatch[2], 10) * 60 + parseInt(colonMatch[3], 10);
+      } else {
+        total += parseInt(colonMatch[1], 10) * 60 + parseInt(colonMatch[2], 10);
+      }
+      continue;
+    }
+
+    // Format "1 hr 2 min 41 secs" / "1h 2m 41s"
+    const hMatch = clean.match(/(\d+(?:\.\d+)?)\s*(?:h|hr|hrs|hour|hours)\b/);
+    const mMatch = clean.match(/(\d+(?:\.\d+)?)\s*(?:m|min|mins|minute|minutes)\b/);
+    const sMatch = clean.match(/(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\b/);
+    if (hMatch || mMatch || sMatch) {
+      if (hMatch) total += parseFloat(hMatch[1]) * 3600;
+      if (mMatch) total += parseFloat(mMatch[1]) * 60;
+      if (sMatch) total += parseFloat(sMatch[1]);
+      continue;
+    }
+
+    // Plain numeric value => treat as minutes
+    const numMatch = clean.match(/^(\d+(?:\.\d+)?)$/);
+    if (numMatch) {
+      total += parseFloat(numMatch[1]) * 60;
+    }
+  }
+
+  return Math.max(0, Math.round(total));
+}
+
+export interface TelecallerCallSummaryRow {
+  staffId: string;
+  staffName: string;
+  staffCode: string;
+  phone: string;
+  branchId?: BranchId;
+  branchLocation: string;
+  reportsCount: number;
+  totalCalls: number;
+  reportedCalls: number;
+  totalDurationSeconds: number;
+  reportedDurationSeconds: number;
+  avgDurationSeconds: number;
+  outgoingCalls: number;
+  incomingCalls: number;
+  missedCalls: number;
+  totalFollowUps: number;
+  totalEnquiries: number;
+  totalAdmissions: number;
+  conversionRate: string;
+  screenshotsCount: number;
+  verifiedReportsCount: number;
+}
+
+export interface TelecallerCallSummaryResult {
+  rows: TelecallerCallSummaryRow[];
+  grandTotals: {
+    telecallerCount: number;
+    reportsCount: number;
+    totalCalls: number;
+    totalDurationSeconds: number;
+    avgDurationSeconds: number;
+    outgoingCalls: number;
+    incomingCalls: number;
+    missedCalls: number;
+    totalFollowUps: number;
+    totalEnquiries: number;
+    totalAdmissions: number;
+    conversionRate: string;
+    screenshotsCount: number;
+    verifiedReportsCount: number;
+  };
 }
 
 // Calculate total teaching done summary for the day (e.g. "AI-1, C/C++-2")
@@ -1507,6 +1626,186 @@ export const dbService = {
     return finalReport;
   },
 
+  // Verify or adjust telecaller report call counts & total duration (Admin & Admission Officer only)
+  verifyTelecallerReportCalls(
+    reportId: string,
+    payload: {
+      verifiedCalls: number;
+      verifiedDurationSeconds: number;
+      outgoingCalls?: number;
+      incomingCalls?: number;
+      missedCalls?: number;
+      callLogEntries?: CallLogEntry[];
+      verifiedBy: string;
+    }
+  ): DailyWorkReport | null {
+    const list = loadFromStorage<DailyWorkReport[]>(KEY_WORK_REPORTS, INITIAL_WORK_REPORTS);
+    const idx = list.findIndex(r => r.id === reportId);
+    if (idx === -1) return null;
+
+    const existing = list[idx];
+    const currentTele = existing.telecalling || {
+      todayCalls: 0,
+      todayFollowUp: 0,
+      todayEnquiry: 0,
+      todayAdmission: 0
+    };
+
+    const updated: DailyWorkReport = {
+      ...existing,
+      telecalling: {
+        ...currentTele,
+        verifiedCalls: Math.max(0, Math.round(payload.verifiedCalls)),
+        verifiedDurationSeconds: Math.max(0, Math.round(payload.verifiedDurationSeconds)),
+        outgoingCalls: payload.outgoingCalls !== undefined ? Math.max(0, Math.round(payload.outgoingCalls)) : currentTele.outgoingCalls,
+        incomingCalls: payload.incomingCalls !== undefined ? Math.max(0, Math.round(payload.incomingCalls)) : currentTele.incomingCalls,
+        missedCalls: payload.missedCalls !== undefined ? Math.max(0, Math.round(payload.missedCalls)) : currentTele.missedCalls,
+        callLogEntries: payload.callLogEntries ?? currentTele.callLogEntries,
+        verifiedBy: payload.verifiedBy,
+        verifiedAt: Date.now()
+      }
+    };
+
+    list[idx] = updated;
+    saveToStorage(KEY_WORK_REPORTS, list);
+    syncDocumentToCloud('work_reports', updated.id, updated);
+    return updated;
+  },
+
+  // Per-telecaller total calls & call duration aggregation (for Admin & Admission Officer)
+  getTelecallerCallSummary(
+    branchId?: BranchId | 'all',
+    date?: string,
+    month?: string
+  ): TelecallerCallSummaryResult {
+    const telecallers = this.getTelecallerList(branchId);
+    const telecallerIds = new Set(telecallers.map(t => t.id));
+    const reports = this.getWorkReports(
+      date || undefined,
+      undefined,
+      branchId,
+      month && month !== 'all' ? month : undefined
+    ).filter(r => r.telecalling && (telecallerIds.has(r.staffId) || r.reportType === 'telecalling' || r.reportType === 'both'));
+
+    const rowMap = new Map<string, TelecallerCallSummaryRow>();
+
+    // Seed row for every telecaller in scope so even 0-call telecallers are visible
+    telecallers.forEach(tc => {
+      const br = BRANCHES.find(b => b.id === tc.branchId);
+      rowMap.set(tc.id, {
+        staffId: tc.id,
+        staffName: tc.name,
+        staffCode: tc.staffId || tc.id,
+        phone: tc.phone || '',
+        branchId: tc.branchId,
+        branchLocation: br?.location || 'Salem',
+        reportsCount: 0,
+        totalCalls: 0,
+        reportedCalls: 0,
+        totalDurationSeconds: 0,
+        reportedDurationSeconds: 0,
+        avgDurationSeconds: 0,
+        outgoingCalls: 0,
+        incomingCalls: 0,
+        missedCalls: 0,
+        totalFollowUps: 0,
+        totalEnquiries: 0,
+        totalAdmissions: 0,
+        conversionRate: '0.0',
+        screenshotsCount: 0,
+        verifiedReportsCount: 0
+      });
+    });
+
+    reports.forEach(r => {
+      const tc = r.telecalling!;
+      let row = rowMap.get(r.staffId);
+      if (!row) {
+        const u = this.getUserById(r.staffId);
+        const br = BRANCHES.find(b => b.id === (r.branchId || u?.branchId));
+        row = {
+          staffId: r.staffId,
+          staffName: r.staffName,
+          staffCode: u?.staffId || r.staffId,
+          phone: u?.phone || '',
+          branchId: r.branchId || u?.branchId,
+          branchLocation: br?.location || 'Salem',
+          reportsCount: 0,
+          totalCalls: 0,
+          reportedCalls: 0,
+          totalDurationSeconds: 0,
+          reportedDurationSeconds: 0,
+          avgDurationSeconds: 0,
+          outgoingCalls: 0,
+          incomingCalls: 0,
+          missedCalls: 0,
+          totalFollowUps: 0,
+          totalEnquiries: 0,
+          totalAdmissions: 0,
+          conversionRate: '0.0',
+          screenshotsCount: 0,
+          verifiedReportsCount: 0
+        };
+        rowMap.set(r.staffId, row);
+      }
+
+      const effectiveCalls = tc.verifiedCalls !== undefined ? tc.verifiedCalls : (tc.todayCalls || 0);
+      const effectiveDuration = tc.verifiedDurationSeconds !== undefined
+        ? tc.verifiedDurationSeconds
+        : (tc.totalCallDurationSeconds || 0);
+
+      row.reportsCount += 1;
+      row.totalCalls += effectiveCalls;
+      row.reportedCalls += tc.todayCalls || 0;
+      row.totalDurationSeconds += effectiveDuration;
+      row.reportedDurationSeconds += tc.totalCallDurationSeconds || 0;
+      row.outgoingCalls += tc.outgoingCalls || 0;
+      row.incomingCalls += tc.incomingCalls || 0;
+      row.missedCalls += tc.missedCalls || 0;
+      row.totalFollowUps += tc.todayFollowUp || 0;
+      row.totalEnquiries += tc.todayEnquiry || 0;
+      row.totalAdmissions += tc.todayAdmission || 0;
+      row.screenshotsCount += tc.callScreenshots?.length || 0;
+      if (tc.verifiedCalls !== undefined || tc.verifiedDurationSeconds !== undefined) {
+        row.verifiedReportsCount += 1;
+      }
+    });
+
+    const rows = Array.from(rowMap.values()).map(row => ({
+      ...row,
+      avgDurationSeconds: row.totalCalls > 0 ? Math.round(row.totalDurationSeconds / row.totalCalls) : 0,
+      conversionRate: row.totalEnquiries > 0 ? ((row.totalAdmissions / row.totalEnquiries) * 100).toFixed(1) : '0.0'
+    }));
+
+    // Sort highest total calls then highest duration
+    rows.sort((a, b) => (b.totalCalls - a.totalCalls) || (b.totalDurationSeconds - a.totalDurationSeconds));
+
+    const totalCalls = rows.reduce((s, r) => s + r.totalCalls, 0);
+    const totalDurationSeconds = rows.reduce((s, r) => s + r.totalDurationSeconds, 0);
+    const totalEnquiries = rows.reduce((s, r) => s + r.totalEnquiries, 0);
+    const totalAdmissions = rows.reduce((s, r) => s + r.totalAdmissions, 0);
+
+    return {
+      rows,
+      grandTotals: {
+        telecallerCount: rows.length,
+        reportsCount: rows.reduce((s, r) => s + r.reportsCount, 0),
+        totalCalls,
+        totalDurationSeconds,
+        avgDurationSeconds: totalCalls > 0 ? Math.round(totalDurationSeconds / totalCalls) : 0,
+        outgoingCalls: rows.reduce((s, r) => s + r.outgoingCalls, 0),
+        incomingCalls: rows.reduce((s, r) => s + r.incomingCalls, 0),
+        missedCalls: rows.reduce((s, r) => s + r.missedCalls, 0),
+        totalFollowUps: rows.reduce((s, r) => s + r.totalFollowUps, 0),
+        totalEnquiries,
+        totalAdmissions,
+        conversionRate: totalEnquiries > 0 ? ((totalAdmissions / totalEnquiries) * 100).toFixed(1) : '0.0',
+        screenshotsCount: rows.reduce((s, r) => s + r.screenshotsCount, 0),
+        verifiedReportsCount: rows.reduce((s, r) => s + r.verifiedReportsCount, 0)
+      }
+    };
+  },
+
   // MANAGER DAILY WORK REPORTS
   getManagerDailyReports(date?: string, managerId?: string, branchId?: BranchId | 'all', month?: string): ManagerDailyReport[] {
     let list = loadFromStorage<ManagerDailyReport[]>(KEY_MANAGER_REPORTS, INITIAL_MANAGER_REPORTS);
@@ -1676,7 +1975,7 @@ export const dbService = {
 
     reports.forEach(r => {
       if (r.telecalling) {
-        calls += r.telecalling.todayCalls || 0;
+        calls += r.telecalling.verifiedCalls !== undefined ? r.telecalling.verifiedCalls : (r.telecalling.todayCalls || 0);
         followUp += r.telecalling.todayFollowUp || 0;
         enquiry += r.telecalling.todayEnquiry || 0;
         admission += r.telecalling.todayAdmission || 0;

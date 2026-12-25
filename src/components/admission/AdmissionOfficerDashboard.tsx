@@ -21,14 +21,16 @@ import {
   CheckCircle2,
   ShieldCheck,
   Image as ImageIcon,
-  X
+  X,
+  ScanLine
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { dbService, BRANCHES, getTodayDate, downloadCSV } from '../../services/db';
+import { dbService, BRANCHES, getTodayDate, downloadCSV, formatCallDuration } from '../../services/db';
 import { CRMManager } from '../crm/CRMManager';
 import { NoticeBoardManager } from '../erp/NoticeBoardManager';
 import { StaffAttendanceCard } from '../staff/StaffAttendanceCard';
-import type { BranchId } from '../../types';
+import { TelecallerCallSummaryPanel, CallDurationVerifyModal } from '../common/TelecallerCallSummaryPanel';
+import type { BranchId, DailyWorkReport } from '../../types';
 
 export const AdmissionOfficerDashboard: React.FC = () => {
   const { currentUser } = useAuth();
@@ -38,6 +40,7 @@ export const AdmissionOfficerDashboard: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
   const [previewScreenshot, setPreviewScreenshot] = useState<{ src: string; title: string; subtitle: string } | null>(null);
+  const [verifyReport, setVerifyReport] = useState<DailyWorkReport | null>(null);
   const [dbVersion, setDbVersion] = useState(0);
 
   useEffect(() => {
@@ -77,14 +80,18 @@ export const AdmissionOfficerDashboard: React.FC = () => {
     .getStaffAttendance(todayStr, selectedBranch)
     .filter(a => telecallerIds.has(a.staffId));
 
-  // Aggregate KPIs for telecallers
+  // Aggregate KPIs for telecallers (prefers verified screenshot totals when calculated)
   let totalCalls = 0;
+  let totalCallDurationSeconds = 0;
   let totalFollowUps = 0;
   let totalEnquiries = 0;
   let totalAdmissions = 0;
   telecallerReports.forEach(r => {
     if (r.telecalling) {
-      totalCalls += r.telecalling.todayCalls || 0;
+      totalCalls += r.telecalling.verifiedCalls !== undefined ? r.telecalling.verifiedCalls : (r.telecalling.todayCalls || 0);
+      totalCallDurationSeconds += r.telecalling.verifiedDurationSeconds !== undefined
+        ? r.telecalling.verifiedDurationSeconds
+        : (r.telecalling.totalCallDurationSeconds || 0);
       totalFollowUps += r.telecalling.todayFollowUp || 0;
       totalEnquiries += r.telecalling.todayEnquiry || 0;
       totalAdmissions += r.telecalling.todayAdmission || 0;
@@ -101,21 +108,28 @@ export const AdmissionOfficerDashboard: React.FC = () => {
   );
 
   const handleExportTelecallerReports = () => {
-    const headers = ['Report ID', 'Date', 'Campus', 'Telecaller Name', 'Staff ID', 'Today Calls', 'Follow-Ups', 'Enquiries', 'Admissions', 'Call Screenshots', 'Remarks'];
+    const headers = ['Report ID', 'Date', 'Campus', 'Telecaller Name', 'Staff ID', 'Effective Calls', 'Reported Calls', 'Total Call Duration', 'Avg Call Duration', 'Follow-Ups', 'Enquiries', 'Admissions', 'Call Screenshots', 'Verified By', 'Remarks'];
     const rows = telecallerReports.map(r => {
       const b = BRANCHES.find(br => br.id === r.branchId);
       const u = telecallers.find(t => t.id === r.staffId);
+      const tc = r.telecalling;
+      const effCalls = tc?.verifiedCalls !== undefined ? tc.verifiedCalls : (tc?.todayCalls || 0);
+      const effDur = tc?.verifiedDurationSeconds !== undefined ? tc.verifiedDurationSeconds : (tc?.totalCallDurationSeconds || 0);
       return [
         r.id,
         r.date,
         b?.fullName || 'CSK Academy',
         r.staffName,
         u?.staffId || r.staffId,
-        r.telecalling?.todayCalls || 0,
-        r.telecalling?.todayFollowUp || 0,
-        r.telecalling?.todayEnquiry || 0,
-        r.telecalling?.todayAdmission || 0,
-        r.telecalling?.callScreenshots?.length ? `Yes (${r.telecalling.callScreenshots.length})` : 'No',
+        effCalls,
+        tc?.todayCalls || 0,
+        formatCallDuration(effDur),
+        formatCallDuration(effCalls > 0 ? Math.round(effDur / effCalls) : 0),
+        tc?.todayFollowUp || 0,
+        tc?.todayEnquiry || 0,
+        tc?.todayAdmission || 0,
+        tc?.callScreenshots?.length ? `Yes (${tc.callScreenshots.length})` : 'No',
+        tc?.verifiedBy || 'Not Verified',
         r.overallRemarks || ''
       ];
     });
@@ -285,7 +299,9 @@ export const AdmissionOfficerDashboard: React.FC = () => {
             <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-xs">
               <p className="text-[11px] font-bold uppercase text-slate-500">Total Calls Logged</p>
               <p className="text-2xl font-black text-blue-900 mt-1">{totalCalls}</p>
-              <p className="text-[10px] text-blue-600 font-semibold mt-0.5">Telecaller activity</p>
+              <p className="text-[10px] text-indigo-700 font-bold mt-0.5 font-mono">
+                Talk time: {formatCallDuration(totalCallDurationSeconds)}
+              </p>
             </div>
             <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-xs">
               <p className="text-[11px] font-bold uppercase text-slate-500">Follow-Ups</p>
@@ -305,6 +321,14 @@ export const AdmissionOfficerDashboard: React.FC = () => {
               <p className="text-[10px] text-emerald-600 font-semibold mt-0.5">Enquiry conversion</p>
             </div>
           </div>
+
+          {/* Per-Telecaller Total Calls & Call Duration Summary */}
+          <TelecallerCallSummaryPanel
+            branchId={selectedBranch}
+            selectedDate={selectedDate || undefined}
+            selectedMonth={selectedMonth}
+            viewerRole="admission_officer"
+          />
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Admission Officer's own attendance with GPS & optional selfie */}
@@ -384,7 +408,8 @@ export const AdmissionOfficerDashboard: React.FC = () => {
               const br = BRANCHES.find(b => b.id === tc.branchId);
               const att = todayTelecallerAttendance.find(a => a.staffId === tc.id);
               const tcReports = telecallerReports.filter(r => r.staffId === tc.id);
-              const tcCalls = tcReports.reduce((sum, r) => sum + (r.telecalling?.todayCalls || 0), 0);
+              const tcCalls = tcReports.reduce((sum, r) => sum + (r.telecalling?.verifiedCalls !== undefined ? r.telecalling.verifiedCalls : (r.telecalling?.todayCalls || 0)), 0);
+              const tcDur = tcReports.reduce((sum, r) => sum + (r.telecalling?.verifiedDurationSeconds !== undefined ? r.telecalling.verifiedDurationSeconds : (r.telecalling?.totalCallDurationSeconds || 0)), 0);
               const tcAdmn = tcReports.reduce((sum, r) => sum + (r.telecalling?.todayAdmission || 0), 0);
 
               return (
@@ -419,10 +444,14 @@ export const AdmissionOfficerDashboard: React.FC = () => {
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-center">
+                  <div className="grid grid-cols-3 gap-2 text-center">
                     <div className="bg-white p-2 rounded-xl border border-slate-100">
                       <span className="text-[10px] text-slate-400 font-bold block">Calls</span>
                       <span className="font-black text-blue-900 text-sm">{tcCalls}</span>
+                    </div>
+                    <div className="bg-white p-2 rounded-xl border border-slate-100">
+                      <span className="text-[10px] text-slate-400 font-bold block">Duration</span>
+                      <span className="font-black text-indigo-800 text-xs font-mono">{formatCallDuration(tcDur)}</span>
                     </div>
                     <div className="bg-white p-2 rounded-xl border border-slate-100">
                       <span className="text-[10px] text-slate-400 font-bold block">Admissions</span>
@@ -449,11 +478,19 @@ export const AdmissionOfficerDashboard: React.FC = () => {
 
       {/* TAB 4: TELECALLER DAILY WORK REPORTS */}
       {activeTab === 'reports' && (
-        <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs space-y-4">
+        <div className="space-y-4">
+          <TelecallerCallSummaryPanel
+            branchId={selectedBranch}
+            selectedDate={selectedDate || undefined}
+            selectedMonth={selectedMonth}
+            viewerRole="admission_officer"
+          />
+
+          <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
             <div>
               <h3 className="font-extrabold text-slate-900 text-base">Telecaller Daily Work Reports ({telecallerReports.length})</h3>
-              <p className="text-xs text-slate-500">Calls, follow-ups, enquiries, and admissions submitted by telecallers</p>
+              <p className="text-xs text-slate-500">Calls, durations calculated from screenshots, follow-ups, enquiries, and admissions</p>
             </div>
             <button
               onClick={handleExportTelecallerReports}
@@ -469,34 +506,62 @@ export const AdmissionOfficerDashboard: React.FC = () => {
             <div className="space-y-3">
               {telecallerReports.map(rep => {
                 const br = BRANCHES.find(b => b.id === rep.branchId);
+                const tc = rep.telecalling;
+                const effCalls = tc?.verifiedCalls !== undefined ? tc.verifiedCalls : (tc?.todayCalls || 0);
+                const effDur = tc?.verifiedDurationSeconds !== undefined ? tc.verifiedDurationSeconds : (tc?.totalCallDurationSeconds || 0);
+                const avgDur = effCalls > 0 ? Math.round(effDur / effCalls) : 0;
+                const isVerified = tc?.verifiedCalls !== undefined || tc?.verifiedDurationSeconds !== undefined;
                 return (
                   <div key={rep.id} className="p-4 bg-slate-50 rounded-2xl border border-slate-200/80 space-y-2.5 text-xs">
                     <div className="flex items-center justify-between flex-wrap gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-extrabold text-slate-900 text-sm">{rep.staffName}</span>
                         <span className="text-[10px] font-bold bg-teal-100 text-teal-900 px-2 py-0.5 rounded-full">
                           {br?.location || 'Salem'}
                         </span>
+                        {isVerified && (
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-200">
+                            <CheckCircle2 className="w-3 h-3" /> Verified by {tc?.verifiedBy || 'Officer'}
+                          </span>
+                        )}
                       </div>
-                      <span className="text-[11px] font-mono text-slate-500">{rep.date}</span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setVerifyReport(rep)}
+                          className="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <ScanLine className="w-3 h-3" />
+                          {tc?.callScreenshots?.length ? 'Calculate from Screenshot' : 'Verify Calls & Duration'}
+                        </button>
+                        <span className="text-[11px] font-mono text-slate-500">{rep.date}</span>
+                      </div>
                     </div>
 
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
                       <div className="bg-white p-2 rounded-xl border border-slate-100">
                         <p className="text-[10px] text-slate-400 font-bold">Calls</p>
-                        <p className="text-base font-black text-blue-900">{rep.telecalling?.todayCalls || 0}</p>
+                        <p className="text-base font-black text-blue-900">{effCalls}</p>
+                        {tc?.verifiedCalls !== undefined && tc.verifiedCalls !== tc.todayCalls && (
+                          <p className="text-[9px] text-slate-400">reported: {tc.todayCalls}</p>
+                        )}
+                      </div>
+                      <div className="bg-indigo-50/70 p-2 rounded-xl border border-indigo-200">
+                        <p className="text-[10px] text-indigo-700 font-bold">Duration</p>
+                        <p className="text-sm font-black text-indigo-950 font-mono mt-0.5">{formatCallDuration(effDur)}</p>
+                        <p className="text-[9px] text-indigo-600 font-mono">Avg: {formatCallDuration(avgDur)}</p>
                       </div>
                       <div className="bg-white p-2 rounded-xl border border-slate-100">
                         <p className="text-[10px] text-slate-400 font-bold">Follow-Ups</p>
-                        <p className="text-base font-black text-amber-700">{rep.telecalling?.todayFollowUp || 0}</p>
+                        <p className="text-base font-black text-amber-700">{tc?.todayFollowUp || 0}</p>
                       </div>
                       <div className="bg-white p-2 rounded-xl border border-slate-100">
                         <p className="text-[10px] text-slate-400 font-bold">Enquiries</p>
-                        <p className="text-base font-black text-purple-800">{rep.telecalling?.todayEnquiry || 0}</p>
+                        <p className="text-base font-black text-purple-800">{tc?.todayEnquiry || 0}</p>
                       </div>
                       <div className="bg-white p-2 rounded-xl border border-slate-100">
                         <p className="text-[10px] text-slate-400 font-bold">Admissions</p>
-                        <p className="text-base font-black text-emerald-700">{rep.telecalling?.todayAdmission || 0}</p>
+                        <p className="text-base font-black text-emerald-700">{tc?.todayAdmission || 0}</p>
                       </div>
                     </div>
 
@@ -549,6 +614,7 @@ export const AdmissionOfficerDashboard: React.FC = () => {
               })}
             </div>
           )}
+          </div>
         </div>
       )}
 
@@ -677,6 +743,16 @@ export const AdmissionOfficerDashboard: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Call Count & Duration OCR Calculator Modal */}
+      {verifyReport && (
+        <CallDurationVerifyModal
+          report={verifyReport}
+          verifierName={currentUser.name}
+          onClose={() => setVerifyReport(null)}
+          onSaved={() => setDbVersion(v => v + 1)}
+        />
       )}
     </div>
   );

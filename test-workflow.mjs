@@ -15,7 +15,8 @@ global.window = {
   dispatchEvent: () => {}
 };
 
-import { dbService, getTodayDate, BRANCHES } from './src/services/db.js';
+import { dbService, getTodayDate, BRANCHES, formatCallDuration, parseDurationTextToSeconds } from './src/services/db.js';
+import { parseDialerScreenshotText } from './src/services/callLogOcr.js';
 
 console.log('========================================================');
 console.log('CSK ACADEMY & INFOSPARK ERP - END-TO-END WORKFLOW VERIFIER');
@@ -232,6 +233,54 @@ assert(
   tcReport && savedTcReport?.telecalling?.callScreenshots?.length === 1,
   'Telecaller report saves phone call log screenshot proof'
 );
+
+// Verify Dialer Screenshot OCR Text Parser (matches uploaded Samsung dialer format)
+const sampleDialerOcr = `
+Today
+Pondati
+Mobile +91 75503 37344
+Outgoing call, 1 min 41 secs
+3:31 pm
+Karthick Csk (4)
+3:09 pm
+Pondati
+2:46 pm
+Karthick Csk (3)
+2:43 pm
+Amma Idea Sim (2)
+12:32 pm
+Raja Csk Center
+8:05 am
+Pondati
+7:58 am
+Raja Csk Center
+7:55 am
+Yesterday
+Pondati
+9:15 pm
+`;
+const parsedDialer = parseDialerScreenshotText(sampleDialerOcr, true);
+assert(parsedDialer.totalCalls === 14, `Dialer screenshot parser sums Today calls including grouped (N) & ignores Yesterday (expected 14, got ${parsedDialer.totalCalls})`);
+assert(parsedDialer.totalDurationSeconds === 101, `Dialer screenshot parser extracts 1 min 41 secs = 101s (got ${parsedDialer.totalDurationSeconds})`);
+assert(parsedDialer.callsMissingDuration === 13, `Dialer screenshot parser flags collapsed rows missing duration (expected 13, got ${parsedDialer.callsMissingDuration})`);
+assert(formatCallDuration(101) === '1m 41s', 'formatCallDuration formats 101s as 1m 41s');
+assert(parseDurationTextToSeconds('1m 41s + 3m 20s + 00:45') === 346, 'parseDurationTextToSeconds sums mixed formats (346s)');
+
+// Save verified screenshot totals and check per-telecaller summary aggregation
+dbService.verifyTelecallerReportCalls(savedTcReport.id, {
+  verifiedCalls: parsedDialer.totalCalls,
+  verifiedDurationSeconds: parsedDialer.totalDurationSeconds,
+  outgoingCalls: parsedDialer.outgoingCalls,
+  incomingCalls: parsedDialer.incomingCalls,
+  missedCalls: parsedDialer.missedCalls,
+  callLogEntries: parsedDialer.entries,
+  verifiedBy: 'Karthick'
+});
+const tcSummary = dbService.getTelecallerCallSummary('all', todayStr);
+const priyaRow = tcSummary.rows.find(r => r.staffId === 'usr-stf-priya');
+assert(priyaRow && priyaRow.totalCalls === 14, `Per-telecaller summary uses verified screenshot calls (expected 14, got ${priyaRow?.totalCalls})`);
+assert(priyaRow && priyaRow.totalDurationSeconds === 101, `Per-telecaller summary uses verified screenshot duration (expected 101s, got ${priyaRow?.totalDurationSeconds})`);
+assert(tcSummary.grandTotals.totalCalls === 14 && tcSummary.grandTotals.totalDurationSeconds === 101, 'Grand totals aggregate calls and duration across telecallers');
 
 // STAGE 5: OPERATING EXPENSES & MULTI-BRANCH P&L
 console.log('\n--- STAGE 5: EXPENSES & PROFIT & LOSS WORKFLOW ---');

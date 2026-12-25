@@ -20,8 +20,8 @@ import {
 import { dbService, getTodayDate, BRANCHES, computeTeachingSummary } from '../../services/db';
 import type { DailyWorkReport, TeachingReportItem, Course, BranchId } from '../../types';
 
-// Compress uploaded phone call log screenshot to readable JPEG (~35-65 KB) for reliable cloud sync
-function compressScreenshot(file: File, maxWidth = 720): Promise<string> {
+// Compress uploaded phone call log screenshot to crisp OCR-readable JPEG for reliable cloud sync
+function compressScreenshot(file: File, maxWidth = 960): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Failed to read image file.'));
@@ -37,7 +37,7 @@ function compressScreenshot(file: File, maxWidth = 720): Promise<string> {
         canvas.height = h;
         const ctx = canvas.getContext('2d');
         if (ctx) ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.62));
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
       };
       img.src = String(reader.result);
     };
