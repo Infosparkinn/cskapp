@@ -26,9 +26,10 @@ interface StaffAttendanceCardProps {
 }
 
 // Helper to compress any captured image to a lightweight JPEG data URL (~25-45 KB)
-function compressImageToDataUrl(source: HTMLVideoElement | HTMLImageElement, maxWidth = 420): string {
+function compressImageToDataUrl(source: HTMLVideoElement | HTMLImageElement, maxWidth = 420): string | null {
   const srcW = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
   const srcH = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
+  if (!srcW || !srcH) return null;
   const scale = srcW > maxWidth ? maxWidth / srcW : 1;
   const targetW = Math.max(1, Math.round(srcW * scale));
   const targetH = Math.max(1, Math.round(srcH * scale));
@@ -36,15 +37,15 @@ function compressImageToDataUrl(source: HTMLVideoElement | HTMLImageElement, max
   canvas.width = targetW;
   canvas.height = targetH;
   const ctx = canvas.getContext('2d');
-  if (ctx) {
-    if (source instanceof HTMLVideoElement) {
-      // Mirror front camera horizontally for natural selfie orientation
-      ctx.translate(targetW, 0);
-      ctx.scale(-1, 1);
-    }
-    ctx.drawImage(source, 0, 0, targetW, targetH);
+  if (!ctx) return null;
+  if (source instanceof HTMLVideoElement) {
+    // Mirror front camera horizontally for natural selfie orientation
+    ctx.translate(targetW, 0);
+    ctx.scale(-1, 1);
   }
-  return canvas.toDataURL('image/jpeg', 0.65);
+  ctx.drawImage(source, 0, 0, targetW, targetH);
+  const dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+  return dataUrl && dataUrl.startsWith('data:image/') && dataUrl.length > 500 ? dataUrl : null;
 }
 
 export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
@@ -134,10 +135,17 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
     setCameraError(null);
   };
 
+  useEffect(() => {
+    if (cameraActive && streamRef.current && videoRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.play().catch(() => {});
+    }
+  }, [cameraActive]);
+
   const startCamera = async () => {
     setCameraError(null);
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCameraError('Live camera not available here. Use "Upload / Camera" button below.');
+      setCameraError('Live camera not available here. Use "Take / Upload" button below.');
       return;
     }
     try {
@@ -147,20 +155,23 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
       });
       streamRef.current = stream;
       setCameraActive(true);
-      setTimeout(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play().catch(() => {});
-        }
-      }, 60);
     } catch {
-      setCameraError('Camera permission denied or unavailable. You can use the "Take / Upload Photo" button or skip selfie.');
+      setCameraError('Camera permission denied or unavailable. You can use the "Take / Upload" button or skip selfie.');
     }
   };
 
   const captureFromVideo = () => {
     if (!videoRef.current) return;
+    if (!videoRef.current.videoWidth || !videoRef.current.videoHeight) {
+      setCameraError('Camera is still loading — wait 1 second and tap Capture Selfie again, or use "Take / Upload".');
+      return;
+    }
     const dataUrl = compressImageToDataUrl(videoRef.current);
+    if (!dataUrl) {
+      setCameraError('Could not capture a valid selfie frame. Please try again or use "Take / Upload".');
+      return;
+    }
+    setCameraError(null);
     setCapturedSelfie(dataUrl);
     stopCamera();
   };
@@ -173,8 +184,16 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
       const img = new Image();
       img.onload = () => {
         const compressed = compressImageToDataUrl(img);
+        if (!compressed) {
+          setCameraError('Could not process selected photo. Please choose another image.');
+          return;
+        }
+        setCameraError(null);
         setCapturedSelfie(compressed);
         stopCamera();
+      };
+      img.onerror = () => {
+        setCameraError('Invalid image file. Please take or select a valid photo.');
       };
       img.src = String(reader.result);
     };

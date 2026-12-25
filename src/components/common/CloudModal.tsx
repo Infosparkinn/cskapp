@@ -144,19 +144,19 @@ export const CloudModal: React.FC<CloudModalProps> = ({ isOpen, onClose }) => {
       try {
         const parsed = JSON.parse(event.target?.result as string);
         if (parsed.users && Array.isArray(parsed.users)) {
-          localStorage.setItem('csk_users_v3', JSON.stringify(parsed.users));
+          localStorage.setItem('csk_users_v8', JSON.stringify(parsed.users));
         }
         if (parsed.staffAttendance && Array.isArray(parsed.staffAttendance)) {
-          localStorage.setItem('csk_staff_attendance_v3', JSON.stringify(parsed.staffAttendance));
+          localStorage.setItem('csk_staff_attendance_v7', JSON.stringify(parsed.staffAttendance));
         }
         if (parsed.studentAttendance && Array.isArray(parsed.studentAttendance)) {
-          localStorage.setItem('csk_student_attendance_v3', JSON.stringify(parsed.studentAttendance));
+          localStorage.setItem('csk_student_attendance_v6', JSON.stringify(parsed.studentAttendance));
         }
         if (parsed.workReports && Array.isArray(parsed.workReports)) {
-          localStorage.setItem('csk_work_reports_v3', JSON.stringify(parsed.workReports));
+          localStorage.setItem('csk_work_reports_v6', JSON.stringify(parsed.workReports));
         }
         if (parsed.courses && Array.isArray(parsed.courses)) {
-          localStorage.setItem('csk_courses_v3', JSON.stringify(parsed.courses));
+          localStorage.setItem('csk_courses_v5', JSON.stringify(parsed.courses));
         }
         window.dispatchEvent(new Event('educenter-db-change'));
         setImportSuccess(true);

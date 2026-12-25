@@ -78,6 +78,14 @@ assert(
   'Telecaller list excludes Trainer-only staff'
 );
 
+// Verify all old demo records are cleared on fresh state
+assert(dbService.getLeaves().length === 0, 'Old demo leaves removed (0 initial leaves)');
+assert(dbService.getStaffPermissions().length === 0, 'Old demo permissions removed (0 initial permissions)');
+assert(dbService.getLeads().length === 0, 'Old demo CRM leads removed (0 initial leads)');
+assert(dbService.getFeeInstallments().length === 0, 'Old demo fee installments removed (0 initial installments)');
+assert(dbService.getExpenses().length === 0, 'Old demo expenses removed (0 initial expenses)');
+assert(dbService.getNotices().length === 0, 'Old demo notices removed (0 initial notices)');
+
 // STAGE 1: CRM & ADMISSIONS WORKFLOW
 console.log('\n--- STAGE 1: CRM LEAD CAPTURE & PIPELINE ---');
 const newLead = dbService.addLead({
@@ -192,7 +200,7 @@ assert(afterView.checkInSelfieDeletedReason === 'viewed_by_admin', 'Deletion rea
 assert(afterView.checkInSelfieViewedBy === 'Kalaiselvi', 'Viewing Admin name recorded (Kalaiselvi)');
 
 // Verify 12-hour TTL expiry auto-deletion
-const attKey = 'csk_staff_attendance_v6';
+const attKey = 'csk_staff_attendance_v7';
 const storedAtt = JSON.parse(global.localStorage.getItem(attKey));
 storedAtt[0].checkOutSelfie = 'data:image/jpeg;base64,/9j/expired';
 storedAtt[0].checkOutSelfieCapturedAt = Date.now() - (13 * 60 * 60 * 1000); // 13 hours ago

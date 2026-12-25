@@ -395,13 +395,21 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
             </button>
             <button
               onClick={() => setReportSection('staff_attendance')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1.5 ${
                 reportSection === 'staff_attendance' 
                   ? 'bg-white text-emerald-800 shadow-xs font-bold' 
                   : 'text-slate-600'
               }`}
             >
-              Staff & Manager Attendance ({staffAttendance.length})
+              <span>Staff &amp; Manager Attendance ({staffAttendance.length})</span>
+              {isAdminViewer && (() => {
+                const count = staffAttendance.reduce((acc, a) => acc + (a.checkInSelfie ? 1 : 0) + (a.checkOutSelfie ? 1 : 0), 0);
+                return count > 0 ? (
+                  <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-purple-600 text-white text-[10px] font-black">
+                    <Camera className="w-2.5 h-2.5" /> {count}
+                  </span>
+                ) : null;
+              })()}
             </button>
             <button
               onClick={() => setReportSection('student_attendance')}

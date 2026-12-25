@@ -33,7 +33,11 @@ import {
   Bell,
   DollarSign,
   Package,
-  Layers
+  Layers,
+  Camera,
+  Lock,
+  AlertTriangle,
+  ExternalLink
 } from 'lucide-react';
 import { StatCard } from '../common/StatCard';
 import { StaffManager } from './StaffManager';
@@ -48,9 +52,10 @@ import { PayrollManager } from '../payroll/PayrollManager';
 import { LMSManager } from '../lms/LMSManager';
 import { IMSManager } from '../ims/IMSManager';
 import { NoticeBoardManager } from '../erp/NoticeBoardManager';
-import { dbService, getTodayDate, BRANCHES, downloadCSV } from '../../services/db';
+import { dbService, getTodayDate, BRANCHES, downloadCSV, getRoleLabel } from '../../services/db';
+import { getLastCloudSyncError } from '../../services/firebase';
 import { useAuth } from '../../context/AuthContext';
-import type { CenterStats, BranchId, Course, CourseType } from '../../types';
+import type { CenterStats, BranchId, Course, CourseType, AttendanceLocation } from '../../types';
 
 interface AdminDashboardProps {
   onOpenCloudModal: () => void;
@@ -77,7 +82,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
   >('overview');
   const [overviewDirectoryTab, setOverviewDirectoryTab] = useState<'staff' | 'students'>('staff');
   const [directorySearch, setDirectorySearch] = useState('');
+  const [dbVersion, setDbVersion] = useState(0);
+  const [cloudError, setCloudError] = useState<string | null>(() => getLastCloudSyncError());
+  const [previewSelfie, setPreviewSelfie] = useState<{
+    attendanceId: string;
+    which: 'check_in' | 'check_out';
+    src: string;
+    title: string;
+    subtitle: string;
+    mapsUrl?: string;
+  } | null>(null);
   const [stats, setStats] = useState<CenterStats>(dbService.getStats(currentBranch, selectedMonth !== 'all' ? selectedMonth : undefined));
+
+  const closeAndDeleteSelfie = () => {
+    if (previewSelfie) {
+      dbService.deleteAttendanceSelfieAfterView(
+        previewSelfie.attendanceId,
+        previewSelfie.which,
+        currentUser?.name || 'Admin'
+      );
+    }
+    setPreviewSelfie(null);
+  };
+
+  const getRemainingSelfieLabel = (capturedAt?: number, fallbackTs?: number): string => {
+    const base = capturedAt || fallbackTs;
+    if (!base) return 'Expires in 12h';
+    const remainingMs = Math.max(0, base + 12 * 60 * 60 * 1000 - Date.now());
+    const hrs = Math.floor(remainingMs / (60 * 60 * 1000));
+    const mins = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
+    return hrs > 0 ? `${hrs}h ${mins}m left` : `${mins}m left`;
+  };
 
   // Leaves & Permissions Executive Overview Stats
   const branchFilter = currentBranch as BranchId | 'all';
@@ -202,10 +237,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
   useEffect(() => {
     setStats(dbService.getStats(currentBranch, selectedMonth !== 'all' ? selectedMonth : undefined));
     const handleDbChange = () => {
+      setDbVersion(v => v + 1);
       setStats(dbService.getStats(currentBranch, selectedMonth !== 'all' ? selectedMonth : undefined));
     };
+    const handleCloudError = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      setCloudError(detail?.message || null);
+    };
     window.addEventListener('educenter-db-change', handleDbChange);
-    return () => window.removeEventListener('educenter-db-change', handleDbChange);
+    window.addEventListener('educenter-cloud-error', handleCloudError);
+    return () => {
+      window.removeEventListener('educenter-db-change', handleDbChange);
+      window.removeEventListener('educenter-cloud-error', handleCloudError);
+    };
   }, [currentBranch, selectedMonth]);
 
   const todayStr = new Date().toLocaleDateString('en-US', {
@@ -219,6 +263,57 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
   const allStaff = dbService.getStaffList(currentBranch);
   const allStudents = dbService.getStudentList(currentBranch);
   const todayStaffAttendance = dbService.getStaffAttendance(getTodayDate(), currentBranch);
+  const allBranchAttendance = dbService.getStaffAttendance(undefined, currentBranch, undefined);
+  const pendingSelfies: Array<{
+    attendanceId: string;
+    which: 'check_in' | 'check_out';
+    src: string;
+    staffName: string;
+    roleLabel: string;
+    branchLabel: string;
+    date: string;
+    time: string;
+    location?: AttendanceLocation;
+    capturedAt?: number;
+    fallbackTs: number;
+  }> = [];
+  allBranchAttendance.forEach(att => {
+    const u = dbService.getUserById(att.staffId);
+    const br = BRANCHES.find(b => b.id === (att.branchId || u?.branchId));
+    const roleLabel = u?.role === 'staff' ? (u?.designation || 'Staff') : getRoleLabel(u?.role);
+    const branchLabel = br ? `${br.name} (${br.location})` : 'Salem';
+    if (att.checkInSelfie) {
+      pendingSelfies.push({
+        attendanceId: att.id,
+        which: 'check_in',
+        src: att.checkInSelfie,
+        staffName: att.staffName,
+        roleLabel,
+        branchLabel,
+        date: att.date,
+        time: att.loginTime || '--:--',
+        location: att.checkInLocation,
+        capturedAt: att.checkInSelfieCapturedAt,
+        fallbackTs: att.timestamp
+      });
+    }
+    if (att.checkOutSelfie) {
+      pendingSelfies.push({
+        attendanceId: att.id,
+        which: 'check_out',
+        src: att.checkOutSelfie,
+        staffName: att.staffName,
+        roleLabel,
+        branchLabel,
+        date: att.date,
+        time: att.logoutTime || '--:--',
+        location: att.checkOutLocation,
+        capturedAt: att.checkOutSelfieCapturedAt,
+        fallbackTs: att.timestamp
+      });
+    }
+  });
+  void dbVersion;
   const todayStudentAttendance = dbService.getStudentAttendance(undefined, getTodayDate(), currentBranch);
   const todayStaffReports = dbService.getWorkReports(getTodayDate(), undefined, currentBranch);
 
@@ -655,6 +750,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
             }`}
           >
             <FileText className="w-3.5 h-3.5" /> Reports & Shift Logs
+            {pendingSelfies.length > 0 && (
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-purple-500 text-white text-[10px] font-black">
+                <Camera className="w-2.5 h-2.5" /> {pendingSelfies.length}
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -662,6 +762,90 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
       {/* OVERVIEW TAB */}
       {activeTab === 'overview' && (
         <div className="space-y-6">
+          {/* Cloud Sync Permission Warning Banner (when Firestore rules block multi-device sync) */}
+          {cloudError && (
+            <div className="bg-amber-50 border border-amber-300 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-amber-950 shadow-xs">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-extrabold text-amber-950">Cross-Device Cloud Sync Blocked by Firebase Rules</p>
+                  <p className="text-[11px] text-amber-900 mt-0.5">{cloudError}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenCloudModal}
+                className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl font-bold text-[11px] shrink-0 cursor-pointer"
+              >
+                Cloud Settings
+              </button>
+            </div>
+          )}
+
+          {/* Live Admin-Only Attendance Selfies Card */}
+          {pendingSelfies.length > 0 && (
+            <div className="bg-gradient-to-r from-purple-950 via-purple-900 to-indigo-950 rounded-3xl p-5 text-white border border-purple-400/30 shadow-lg space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 bg-purple-500/25 border border-purple-300/30 rounded-2xl text-purple-200">
+                    <Camera className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h4 className="font-extrabold text-sm sm:text-base text-white">
+                        New Check-In / Check-Out Selfies ({pendingSelfies.length})
+                      </h4>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-500 text-white uppercase">
+                        <Lock className="w-2.5 h-2.5" /> Admin Only • View Once
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-purple-200/85 mt-0.5">
+                      Tap any photo below to inspect. Photos are permanently deleted after closing preview or after 12 hours.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {pendingSelfies.map(item => (
+                  <button
+                    key={`${item.attendanceId}-${item.which}`}
+                    type="button"
+                    onClick={() => setPreviewSelfie({
+                      attendanceId: item.attendanceId,
+                      which: item.which,
+                      src: item.src,
+                      title: `${item.staffName} — ${item.which === 'check_in' ? 'Check-In' : 'Check-Out'} Selfie`,
+                      subtitle: `${item.date} at ${item.time}${item.location?.address ? ` • ${item.location.address}` : ''}`,
+                      mapsUrl: item.location ? `https://maps.google.com/?q=${item.location.latitude},${item.location.longitude}` : undefined
+                    })}
+                    className="flex items-center gap-3 p-2.5 bg-white/10 hover:bg-white/20 border border-white/15 rounded-2xl text-left transition-all cursor-pointer"
+                  >
+                    <img
+                      src={item.src}
+                      alt={`${item.staffName} selfie`}
+                      className="w-14 h-14 rounded-xl object-cover border border-white/30 shrink-0 bg-slate-900"
+                    />
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <p className="font-extrabold text-xs text-white truncate">{item.staffName}</p>
+                      <p className="text-[10px] text-purple-200 truncate">
+                        {item.roleLabel} • {item.which === 'check_in' ? 'Check-In' : 'Check-Out'} ({item.time})
+                      </p>
+                      <p className="text-[10px] text-amber-300 font-bold">
+                        {getRemainingSelfieLabel(item.capturedAt, item.fallbackTs)} • Tap to View
+                      </p>
+                      {item.location && (
+                        <p className="text-[10px] text-purple-200/80 truncate flex items-center gap-1">
+                          <MapPin className="w-2.5 h-2.5 shrink-0" />
+                          <span className="truncate">{item.location.address || `${item.location.latitude}, ${item.location.longitude}`}</span>
+                        </p>
+                      )}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {/* Active Branch Status Pill */}
           <div className="bg-white p-3.5 rounded-2xl border border-slate-100 shadow-xs flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -1044,6 +1228,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
                                     <span className="font-medium text-amber-600">Not Checked In</span>
                                   )}
                                 </div>
+                                {att && (att.checkInSelfie || att.checkOutSelfie) && (
+                                  <div className="pt-1.5 border-t border-slate-100 flex flex-wrap gap-1.5">
+                                    {att.checkInSelfie && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setPreviewSelfie({
+                                          attendanceId: att.id,
+                                          which: 'check_in',
+                                          src: att.checkInSelfie!,
+                                          title: `${staff.name} — Check-In Selfie`,
+                                          subtitle: `${att.date} at ${att.loginTime}${att.checkInLocation?.address ? ` • ${att.checkInLocation.address}` : ''}`
+                                        })}
+                                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-[10px] font-bold cursor-pointer"
+                                      >
+                                        <img src={att.checkInSelfie} alt="In" className="w-5 h-5 rounded object-cover" />
+                                        <Camera className="w-3 h-3" /> View In Selfie
+                                      </button>
+                                    )}
+                                    {att.checkOutSelfie && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setPreviewSelfie({
+                                          attendanceId: att.id,
+                                          which: 'check_out',
+                                          src: att.checkOutSelfie!,
+                                          title: `${staff.name} — Check-Out Selfie`,
+                                          subtitle: `${att.date} at ${att.logoutTime || '--:--'}${att.checkOutLocation?.address ? ` • ${att.checkOutLocation.address}` : ''}`
+                                        })}
+                                        className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[10px] font-bold cursor-pointer"
+                                      >
+                                        <img src={att.checkOutSelfie} alt="Out" className="w-5 h-5 rounded object-cover" />
+                                        <Camera className="w-3 h-3" /> View Out Selfie
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                                 {rep?.totalTeachingSummary && (
                                   <div className="pt-1 border-t border-slate-100 flex justify-between items-center text-[11px]">
                                     <span className="text-emerald-800 font-semibold">Teaching Today:</span>
@@ -1264,7 +1484,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
       )}
 
       {/* STAFF MANAGEMENT TAB */}
-      {activeTab === 'staff' && <StaffManager initialBranch={currentBranch} />}
+      {activeTab === 'staff' && <StaffManager initialBranch={currentBranch} onOpenSelfie={setPreviewSelfie} />}
 
       {/* STUDENT MANAGEMENT TAB */}
       {activeTab === 'students' && <StudentManager initialBranch={currentBranch} />}
@@ -1950,6 +2170,60 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
                 Cancel
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN-ONLY SELFIE PREVIEW LIGHTBOX (Deletes immediately on close) */}
+      {previewSelfie && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={closeAndDeleteSelfie}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-md w-full p-4 shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
+                  <Lock className="w-2.5 h-2.5" /> Admin Only • View-Once Photo
+                </span>
+                <h4 className="font-extrabold text-slate-900 text-sm mt-1">{previewSelfie.title}</h4>
+                <p className="text-[11px] text-slate-500">{previewSelfie.subtitle}</p>
+                {previewSelfie.mapsUrl && (
+                  <a
+                    href={previewSelfie.mapsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:underline mt-1"
+                  >
+                    <MapPin className="w-3 h-3" /> Open GPS Location <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={closeAndDeleteSelfie}
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full cursor-pointer"
+                title="Close & permanently delete photo"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="rounded-2xl overflow-hidden bg-slate-900 border border-slate-200">
+              <img src={previewSelfie.src} alt={previewSelfie.title} className="w-full max-h-[60vh] object-contain" />
+            </div>
+            <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-[11px] text-rose-800 font-semibold">
+              This selfie will be <strong>permanently deleted</strong> from this device and cloud once you close this preview (it also auto-expires after 12 hours).
+            </div>
+            <button
+              type="button"
+              onClick={closeAndDeleteSelfie}
+              className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-extrabold cursor-pointer transition-colors"
+            >
+              Done &amp; Permanently Delete Photo
+            </button>
           </div>
         </div>
       )}

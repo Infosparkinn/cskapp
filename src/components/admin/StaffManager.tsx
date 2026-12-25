@@ -16,12 +16,25 @@ import {
   PhoneCall,
   IdCard,
   ChevronRight,
-  Building2
+  Building2,
+  Camera
 } from 'lucide-react';
 import { dbService, getTodayDate, BRANCHES } from '../../services/db';
+import { useAuth } from '../../context/AuthContext';
 import type { UserProfile, StaffAttendance, DailyWorkReport, BranchId } from '../../types';
 
-export const StaffManager: React.FC<{ initialBranch?: BranchId | 'all' }> = ({ initialBranch = 'all' }) => {
+export interface StaffSelfieOpenPayload {
+  attendanceId: string;
+  which: 'check_in' | 'check_out';
+  src: string;
+  title: string;
+  subtitle: string;
+  mapsUrl?: string;
+}
+
+export const StaffManager: React.FC<{ initialBranch?: BranchId | 'all'; onOpenSelfie?: (payload: StaffSelfieOpenPayload) => void }> = ({ initialBranch = 'all', onOpenSelfie }) => {
+  const { role } = useAuth();
+  const isAdmin = role === 'admin';
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'teaching' | 'telecalling' | 'both'>('all');
   const [branchFilter, setBranchFilter] = useState<BranchId | 'all'>(initialBranch);
@@ -238,20 +251,66 @@ export const StaffManager: React.FC<{ initialBranch?: BranchId | 'all' }> = ({ i
                   </div>
 
                   {/* Today's Attendance status */}
-                  <div className="mt-3 p-2.5 rounded-xl border border-slate-100 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-slate-400" />
-                      <span className="text-[11px] text-slate-600">Today:</span>
+                  <div className="mt-3 p-2.5 rounded-xl border border-slate-100 space-y-2 text-xs">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-slate-400" />
+                        <span className="text-[11px] text-slate-600">Today:</span>
+                      </div>
+                      {att ? (
+                        <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+                          In: {att.loginTime} {att.logoutTime ? `| Out: ${att.logoutTime}` : '(Active)'}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-medium text-amber-600">
+                          Not Checked In
+                        </span>
+                      )}
                     </div>
-                    {att ? (
-                      <span className="text-[11px] font-bold text-emerald-700 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                        In: {att.loginTime} {att.logoutTime ? `| Out: ${att.logoutTime}` : '(Active)'}
-                      </span>
-                    ) : (
-                      <span className="text-[11px] font-medium text-amber-600">
-                        Not Checked In
-                      </span>
+                    {isAdmin && onOpenSelfie && att && (att.checkInSelfie || att.checkOutSelfie) && (
+                      <div className="pt-1.5 border-t border-slate-100 flex flex-wrap gap-1.5">
+                        {att.checkInSelfie && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenSelfie({
+                                attendanceId: att.id,
+                                which: 'check_in',
+                                src: att.checkInSelfie!,
+                                title: `${staff.name} — Check-In Selfie`,
+                                subtitle: `${att.date} at ${att.loginTime}${att.checkInLocation?.address ? ` • ${att.checkInLocation.address}` : ''}`,
+                                mapsUrl: att.checkInLocation ? `https://maps.google.com/?q=${att.checkInLocation.latitude},${att.checkInLocation.longitude}` : undefined
+                              });
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 border border-purple-200 text-purple-800 text-[10px] font-bold cursor-pointer"
+                          >
+                            <img src={att.checkInSelfie} alt="In" className="w-5 h-5 rounded object-cover" />
+                            <Camera className="w-3 h-3" /> View In Selfie
+                          </button>
+                        )}
+                        {att.checkOutSelfie && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenSelfie({
+                                attendanceId: att.id,
+                                which: 'check_out',
+                                src: att.checkOutSelfie!,
+                                title: `${staff.name} — Check-Out Selfie`,
+                                subtitle: `${att.date} at ${att.logoutTime || '--:--'}${att.checkOutLocation?.address ? ` • ${att.checkOutLocation.address}` : ''}`,
+                                mapsUrl: att.checkOutLocation ? `https://maps.google.com/?q=${att.checkOutLocation.latitude},${att.checkOutLocation.longitude}` : undefined
+                              });
+                            }}
+                            className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[10px] font-bold cursor-pointer"
+                          >
+                            <img src={att.checkOutSelfie} alt="Out" className="w-5 h-5 rounded object-cover" />
+                            <Camera className="w-3 h-3" /> View Out Selfie
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
 

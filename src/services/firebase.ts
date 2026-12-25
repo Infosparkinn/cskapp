@@ -92,29 +92,62 @@ function cleanUndefined(obj: any): any {
   return obj;
 }
 
+let lastCloudSyncError: string | null = null;
+
+export function getLastCloudSyncError(): string | null {
+  return lastCloudSyncError;
+}
+
+function recordCloudError(context: string, err: any) {
+  const code = err?.code || '';
+  const msg = code === 'permission-denied'
+    ? `Firestore permission-denied on ${context}. Update Firebase Firestore security rules to sync photos & records across devices.`
+    : `${context}: ${err?.message || String(err)}`;
+  lastCloudSyncError = msg;
+  if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+    window.dispatchEvent(new CustomEvent('educenter-cloud-error', { detail: { code, message: msg, context } }));
+  }
+  console.warn(`Firestore note for ${context}:`, err);
+}
+
+function clearCloudError() {
+  if (lastCloudSyncError !== null) {
+    lastCloudSyncError = null;
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('educenter-cloud-error', { detail: null }));
+    }
+  }
+}
+
 // Firebase Cloud Sync Functions
-export async function syncDocumentToCloud(collectionName: string, docId: string, data: any) {
+export async function syncDocumentToCloud(collectionName: string, docId: string, data: any): Promise<boolean> {
   const { db } = getFirebaseApp();
-  if (!db) return;
+  if (!db) return false;
   try {
     const docRef = doc(db, collectionName, docId);
     const cleaned = cleanUndefined(data);
     await setDoc(docRef, cleaned, { merge: true });
+    clearCloudError();
+    return true;
   } catch (err) {
-    console.warn(`Firestore sync note for ${collectionName}/${docId}:`, err);
+    recordCloudError(`${collectionName}/${docId}`, err);
+    return false;
   }
 }
 
 // Replaces full document in Firestore (without merge) so deleted fields like selfies are truly purged in the cloud
-export async function replaceDocumentInCloud(collectionName: string, docId: string, data: any) {
+export async function replaceDocumentInCloud(collectionName: string, docId: string, data: any): Promise<boolean> {
   const { db } = getFirebaseApp();
-  if (!db) return;
+  if (!db) return false;
   try {
     const docRef = doc(db, collectionName, docId);
     const cleaned = cleanUndefined(data);
     await setDoc(docRef, cleaned, { merge: false });
+    clearCloudError();
+    return true;
   } catch (err) {
-    console.warn(`Firestore replace note for ${collectionName}/${docId}:`, err);
+    recordCloudError(`${collectionName}/${docId}`, err);
+    return false;
   }
 }
 
@@ -126,21 +159,25 @@ export async function fetchCollectionFromCloud(collectionName: string): Promise<
     const snapshot = await getDocs(colRef);
     const items: any[] = [];
     snapshot.forEach((d) => items.push(d.data()));
+    clearCloudError();
     return items;
   } catch (err) {
-    console.warn(`Firestore fetch note for ${collectionName}:`, err);
+    recordCloudError(collectionName, err);
     return null;
   }
 }
 
-export async function deleteDocumentFromCloud(collectionName: string, docId: string) {
+export async function deleteDocumentFromCloud(collectionName: string, docId: string): Promise<boolean> {
   const { db } = getFirebaseApp();
-  if (!db) return;
+  if (!db) return false;
   try {
     const docRef = doc(db, collectionName, docId);
     await deleteDoc(docRef);
+    clearCloudError();
+    return true;
   } catch (err) {
-    console.warn(`Firestore delete note for ${collectionName}/${docId}:`, err);
+    recordCloudError(`${collectionName}/${docId}`, err);
+    return false;
   }
 }
 
@@ -153,17 +190,18 @@ export function subscribeToCloudCollection(
   try {
     const colRef = collection(db, collectionName);
     const unsubscribe = onSnapshot(colRef, (snapshot) => {
+      clearCloudError();
       const items: any[] = [];
       snapshot.forEach((d) => items.push(d.data()));
       if (items.length > 0) {
         onUpdate(items);
       }
     }, (err) => {
-      console.warn(`Firestore listener note for ${collectionName}:`, err);
+      recordCloudError(collectionName, err);
     });
     return unsubscribe;
   } catch (err) {
-    console.warn(`Firestore subscribe note for ${collectionName}:`, err);
+    recordCloudError(collectionName, err);
     return null;
   }
 }
