@@ -67,6 +67,7 @@ export const StudentDashboard: React.FC = () => {
     dbService.markStudentAttendance({
       studentId: currentUser.id,
       studentName: currentUser.name,
+      branchId: currentUser.branchId,
       courseName: currentUser.courseName || 'Registered Course',
       date: todayDate,
       inTime,

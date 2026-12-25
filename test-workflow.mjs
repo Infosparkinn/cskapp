@@ -91,6 +91,32 @@ assert(
   'Telecaller list excludes Trainer-only staff'
 );
 
+// Verify promoting staff to Branch Manager keeps ALL 9 staff & ALL 5 telecallers visible
+const origAswini = dbService.getUserById('usr-stf-aswini');
+const origLavanya = dbService.getUserById('usr-stf-lavanya');
+dbService.saveUser({ ...origAswini, role: 'branch_manager', branchId: 'kondalampatty' });
+dbService.saveUser({ ...origLavanya, role: 'branch_manager', branchId: 'dadagapatty' });
+assert(
+  dbService.getStaffList().length === 9,
+  `Promoted staff remain visible in getStaffList() (expected 9, got ${dbService.getStaffList().length})`
+);
+assert(
+  dbService.getTelecallerList().length === 5 &&
+  dbService.getTelecallerList().some(t => t.id === 'usr-stf-aswini'),
+  'Promoted telecaller (Aswini G.V) remains visible in getTelecallerList() (all 5)'
+);
+assert(
+  dbService.getBranchManagerList().length === 2,
+  'Promoted staff appear in getBranchManagerList() as well'
+);
+assert(
+  !dbService.getStaffList().some(s => s.id === 'usr-gm-raja'),
+  'Pure General Manager account (GM-001) is not duplicated inside getStaffList()'
+);
+// Restore for remaining stages
+dbService.saveUser(origAswini);
+dbService.saveUser(origLavanya);
+
 // Verify all old demo records are cleared on fresh state
 assert(dbService.getLeaves().length === 0, 'Old demo leaves removed (0 initial leaves)');
 assert(dbService.getStaffPermissions().length === 0, 'Old demo permissions removed (0 initial permissions)');

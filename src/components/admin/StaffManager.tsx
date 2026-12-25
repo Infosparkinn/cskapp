@@ -170,6 +170,14 @@ export const StaffManager: React.FC<{ initialBranch?: BranchId | 'all'; onOpenSe
           >
             <PhoneCall className="w-3 h-3 text-blue-600" /> Telecalling
           </button>
+          <button
+            onClick={() => setRoleFilter('both')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all flex items-center gap-1 ${
+              roleFilter === 'both' ? 'bg-white text-purple-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Both
+          </button>
         </div>
 
         {/* Add Staff Button */}
@@ -212,15 +220,27 @@ export const StaffManager: React.FC<{ initialBranch?: BranchId | 'all'; onOpenSe
                       </div>
                     </div>
 
-                    <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                      staff.jobRole === 'telecalling' 
-                        ? 'bg-blue-100 text-blue-700' 
-                        : staff.jobRole === 'teaching' 
-                          ? 'bg-emerald-100 text-emerald-700' 
-                          : 'bg-purple-100 text-purple-700'
-                    }`}>
-                      {staff.jobRole}
-                    </span>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                        staff.jobRole === 'telecalling' 
+                          ? 'bg-blue-100 text-blue-700' 
+                          : staff.jobRole === 'teaching' 
+                            ? 'bg-emerald-100 text-emerald-700' 
+                            : 'bg-purple-100 text-purple-700'
+                      }`}>
+                        {staff.jobRole || 'staff'}
+                      </span>
+                      {staff.role === 'branch_manager' && (
+                        <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
+                          Branch Mgr
+                        </span>
+                      )}
+                      {staff.role === 'admission_officer' && (
+                        <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-teal-100 text-teal-900 border border-teal-200">
+                          Admission Off.
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   {/* Branch Pill */}

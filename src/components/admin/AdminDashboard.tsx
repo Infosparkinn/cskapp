@@ -1197,15 +1197,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
                                     <p className="text-[11px] text-slate-500">{staff.designation || 'Staff Faculty'}</p>
                                   </div>
                                 </div>
-                                <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                                  staff.jobRole === 'telecalling'
-                                    ? 'bg-blue-100 text-blue-700'
-                                    : staff.jobRole === 'teaching'
-                                      ? 'bg-emerald-100 text-emerald-700'
-                                      : 'bg-purple-100 text-purple-700'
-                                }`}>
-                                  {staff.jobRole}
-                                </span>
+                                <div className="flex flex-col items-end gap-1 shrink-0">
+                                  <span className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                                    staff.jobRole === 'telecalling'
+                                      ? 'bg-blue-100 text-blue-700'
+                                      : staff.jobRole === 'teaching'
+                                        ? 'bg-emerald-100 text-emerald-700'
+                                        : 'bg-purple-100 text-purple-700'
+                                  }`}>
+                                    {staff.jobRole || 'staff'}
+                                  </span>
+                                  {staff.role === 'branch_manager' && (
+                                    <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
+                                      Branch Mgr
+                                    </span>
+                                  )}
+                                </div>
                               </div>
 
                               <div className="flex items-center gap-1.5 px-2.5 py-1 bg-amber-50 border border-amber-200/80 rounded-xl text-[11px]">

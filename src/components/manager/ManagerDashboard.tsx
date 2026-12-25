@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { StaffAttendanceCard } from '../staff/StaffAttendanceCard';
+import { StaffDailyReportForm } from '../staff/StaffDailyReportForm';
 import { 
   Building2, 
   Users, 
@@ -52,6 +53,7 @@ export const ManagerDashboard: React.FC = () => {
 
   const [activeTab, setActiveTab] = useState<
     | 'daily_report' 
+    | 'my_staff_report'
     | 'crm' 
     | 'pending_fees' 
     | 'expenses' 
@@ -134,8 +136,8 @@ export const ManagerDashboard: React.FC = () => {
     }
   }, [calculatedPendingFees, branchStudents.length, absentStudentsCount, absentStaffCount]);
 
-  // Manager Daily Reports History
-  const managerReports = dbService.getManagerDailyReports(undefined, currentUser?.id, defaultBranch);
+  // Manager Daily Reports History (General Manager sees all branches when 'all' selected)
+  const managerReports = dbService.getManagerDailyReports(undefined, isGeneralManager ? undefined : currentUser?.id, scopedBranch);
 
   // Staff Creation State ("manager is create staff")
   const [showAddStaffModal, setShowAddStaffModal] = useState(false);
@@ -583,6 +585,19 @@ export const ManagerDashboard: React.FC = () => {
             <FileText className="w-3.5 h-3.5" />
             Daily Report
           </button>
+          {currentUser?.jobRole && (
+            <button
+              onClick={() => setActiveTab('my_staff_report')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+                activeTab === 'my_staff_report'
+                  ? 'bg-white text-emerald-900 shadow-md'
+                  : 'text-amber-100 hover:text-white'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              My Staff Report
+            </button>
+          )}
           <button
             onClick={() => setActiveTab('crm')}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
@@ -702,6 +717,16 @@ export const ManagerDashboard: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {/* MY STAFF WORK REPORT (for dual-role staff promoted to Branch Manager) */}
+      {activeTab === 'my_staff_report' && currentUser?.jobRole && (
+        <StaffDailyReportForm
+          staffId={currentUser.id}
+          staffName={currentUser.name}
+          branchId={currentUser.branchId}
+          defaultJobRole={currentUser.jobRole}
+        />
+      )}
 
       {/* TAB 1: MANAGER DAILY WORK REPORT */}
       {activeTab === 'daily_report' && (

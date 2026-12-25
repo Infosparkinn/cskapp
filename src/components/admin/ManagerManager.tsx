@@ -154,7 +154,29 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
   };
 
   const handleDeleteUser = (u: UserProfile) => {
-    if (confirm(`Remove ${u.name} (${u.role === 'manager' ? 'Manager' : 'Branch Manager'}) from the hierarchy?`)) {
+    const isPromotedStaff = Boolean(u.staffId || u.jobRole);
+    const roleName = u.role === 'manager' ? 'Manager' : u.role === 'admission_officer' ? 'Admission Officer' : 'Branch Manager';
+    if (isPromotedStaff) {
+      if (confirm(`Remove ${roleName} role from ${u.name}? They will remain active in the Staff list with their login & history intact.`)) {
+        const restoredDesignation =
+          u.jobRole === 'both'
+            ? 'Trainer & Telecaller'
+            : u.jobRole === 'telecalling'
+              ? 'Telecaller'
+              : 'Trainer';
+        const branch = BRANCHES.find(b => b.id === u.branchId);
+        dbService.saveUser({
+          ...u,
+          role: 'staff',
+          designation: (u.designation || '').toLowerCase().includes('manager') || (u.designation || '').toLowerCase().includes('admission officer')
+            ? restoredDesignation
+            : u.designation,
+          branchName: branch?.fullName || u.branchName
+        });
+      }
+      return;
+    }
+    if (confirm(`Remove ${u.name} (${roleName}) from the hierarchy?`)) {
       dbService.deleteUser(u.id);
     }
   };
@@ -608,9 +630,17 @@ export const ManagerManager: React.FC<ManagerManagerProps> = ({
                   <option value="">-- Choose staff member (or enter new below) --</option>
                   {allStaffEveryBranch.map(s => {
                     const br = BRANCHES.find(b => b.id === s.branchId);
+                    const currentRoleTag =
+                      s.role === 'branch_manager'
+                        ? ' [Currently Branch Manager]'
+                        : s.role === 'manager'
+                          ? ' [Currently Manager]'
+                          : s.role === 'admission_officer'
+                            ? ' [Currently Admission Officer]'
+                            : '';
                     return (
                       <option key={s.id} value={s.id}>
-                        {s.name} — {s.designation || s.jobRole || 'Staff'} ({br?.location || 'Salem'})
+                        {s.name} — {s.designation || s.jobRole || 'Staff'} ({br?.location || 'Salem'}){currentRoleTag}
                       </option>
                     );
                   })}

@@ -1073,13 +1073,23 @@ export const dbService = {
     return this.getUsers(branchId).filter(u => u.role === 'manager' || u.role === 'branch_manager');
   },
 
+  // Returns ALL staff accounts — including staff promoted to Branch Manager / Manager / Admission Officer
+  // who still hold a staffId or jobRole (excludes pure Admins and GM-001 which has its own separate staff login)
   getStaffList(branchId?: BranchId | 'all'): UserProfile[] {
-    return this.getUsers(branchId).filter(u => u.role === 'staff');
+    return this.getUsers(branchId).filter(
+      u =>
+        u.role === 'staff' ||
+        ((u.role === 'branch_manager' || u.role === 'admission_officer' || u.role === 'manager') &&
+          (Boolean(u.jobRole) || Boolean(u.staffId)))
+    );
   },
 
+  // Returns ALL telecallers (including dual-role Trainer & Telecaller staff and promoted Branch Managers)
   getTelecallerList(branchId?: BranchId | 'all'): UserProfile[] {
     return this.getUsers(branchId).filter(
-      u => u.role === 'staff' && (u.jobRole === 'telecalling' || u.jobRole === 'both')
+      u =>
+        (u.role === 'staff' || u.role === 'branch_manager' || u.role === 'admission_officer') &&
+        (u.jobRole === 'telecalling' || u.jobRole === 'both')
     );
   },
 
