@@ -57,6 +57,9 @@ let appInstance: FirebaseApp | null = null;
 let firestoreInstance: Firestore | null = null;
 
 export function getFirebaseApp(): { app: FirebaseApp | null; db: Firestore | null } {
+  if (typeof globalThis !== 'undefined' && (globalThis as any).__DISABLE_CLOUD_SYNC__) {
+    return { app: null, db: null };
+  }
   if (appInstance && firestoreInstance) {
     return { app: appInstance, db: firestoreInstance };
   }
@@ -193,9 +196,7 @@ export function subscribeToCloudCollection(
       clearCloudError();
       const items: any[] = [];
       snapshot.forEach((d) => items.push(d.data()));
-      if (items.length > 0) {
-        onUpdate(items);
-      }
+      onUpdate(items);
     }, (err) => {
       recordCloudError(collectionName, err);
     });

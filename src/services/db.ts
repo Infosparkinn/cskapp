@@ -2023,9 +2023,11 @@ export const dbService = {
         }
       }
       const cloudStaffAtt = await fetchCollectionFromCloud('staff_attendance');
-      if (cloudStaffAtt && cloudStaffAtt.length > 0) {
+      if (cloudStaffAtt !== null) {
         const localAtt = loadFromStorage<StaffAttendance[]>(KEY_STAFF_ATTENDANCE, INITIAL_STAFF_ATTENDANCE);
-        const merged = mergeAttendanceRecords(localAtt, cloudStaffAtt as StaffAttendance[]);
+        const merged = cloudStaffAtt.length > 0
+          ? mergeAttendanceRecords(localAtt, cloudStaffAtt as StaffAttendance[])
+          : [];
         const { list: purged, changedIds } = purgeExpiredSelfiesInList(merged);
         saveToStorage(KEY_STAFF_ATTENDANCE, purged);
         changedIds.forEach(id => {
@@ -2034,23 +2036,23 @@ export const dbService = {
         });
       }
       const cloudStaffPerms = await fetchCollectionFromCloud('staff_permissions');
-      if (cloudStaffPerms && cloudStaffPerms.length > 0) {
+      if (cloudStaffPerms !== null) {
         saveToStorage(KEY_STAFF_PERMISSIONS, cloudStaffPerms);
       }
       const cloudLeaves = await fetchCollectionFromCloud('leave_requests');
-      if (cloudLeaves && cloudLeaves.length > 0) {
+      if (cloudLeaves !== null) {
         saveToStorage(KEY_LEAVE_REQUESTS, cloudLeaves);
       }
       const cloudStudentAtt = await fetchCollectionFromCloud('student_attendance');
-      if (cloudStudentAtt && cloudStudentAtt.length > 0) {
+      if (cloudStudentAtt !== null) {
         saveToStorage(KEY_STUDENT_ATTENDANCE, cloudStudentAtt);
       }
       const cloudReports = await fetchCollectionFromCloud('work_reports');
-      if (cloudReports && cloudReports.length > 0) {
+      if (cloudReports !== null) {
         saveToStorage(KEY_WORK_REPORTS, cloudReports);
       }
       const cloudManagerReports = await fetchCollectionFromCloud('manager_reports');
-      if (cloudManagerReports && cloudManagerReports.length > 0) {
+      if (cloudManagerReports !== null) {
         saveToStorage(KEY_MANAGER_REPORTS, cloudManagerReports);
       }
       const cloudCourses = await fetchCollectionFromCloud('courses');
@@ -2697,9 +2699,11 @@ export const dbService = {
     });
 
     const unsubStaffAtt = subscribeToCloudCollection('staff_attendance', (cloudStaffAtt) => {
-      if (cloudStaffAtt && cloudStaffAtt.length > 0) {
+      if (cloudStaffAtt) {
         const localAtt = loadFromStorage<StaffAttendance[]>(KEY_STAFF_ATTENDANCE, INITIAL_STAFF_ATTENDANCE);
-        const merged = mergeAttendanceRecords(localAtt, cloudStaffAtt as StaffAttendance[]);
+        const merged = cloudStaffAtt.length > 0
+          ? mergeAttendanceRecords(localAtt, cloudStaffAtt as StaffAttendance[])
+          : [];
         const { list: purged } = purgeExpiredSelfiesInList(merged);
         localStorage.setItem(KEY_STAFF_ATTENDANCE, JSON.stringify(purged));
         window.dispatchEvent(new Event('educenter-db-change'));
@@ -2707,35 +2711,35 @@ export const dbService = {
     });
 
     const unsubStaffPerms = subscribeToCloudCollection('staff_permissions', (cloudStaffPerms) => {
-      if (cloudStaffPerms && cloudStaffPerms.length > 0) {
+      if (cloudStaffPerms) {
         localStorage.setItem(KEY_STAFF_PERMISSIONS, JSON.stringify(cloudStaffPerms));
         window.dispatchEvent(new Event('educenter-db-change'));
       }
     });
 
     const unsubLeaves = subscribeToCloudCollection('leave_requests', (cloudLeaves) => {
-      if (cloudLeaves && cloudLeaves.length > 0) {
+      if (cloudLeaves) {
         localStorage.setItem(KEY_LEAVE_REQUESTS, JSON.stringify(cloudLeaves));
         window.dispatchEvent(new Event('educenter-db-change'));
       }
     });
 
     const unsubStudentAtt = subscribeToCloudCollection('student_attendance', (cloudStudentAtt) => {
-      if (cloudStudentAtt && cloudStudentAtt.length > 0) {
+      if (cloudStudentAtt) {
         localStorage.setItem(KEY_STUDENT_ATTENDANCE, JSON.stringify(cloudStudentAtt));
         window.dispatchEvent(new Event('educenter-db-change'));
       }
     });
 
     const unsubReports = subscribeToCloudCollection('work_reports', (cloudReports) => {
-      if (cloudReports && cloudReports.length > 0) {
+      if (cloudReports) {
         localStorage.setItem(KEY_WORK_REPORTS, JSON.stringify(cloudReports));
         window.dispatchEvent(new Event('educenter-db-change'));
       }
     });
 
     const unsubManagerReports = subscribeToCloudCollection('manager_reports', (cloudMgrReports) => {
-      if (cloudMgrReports && cloudMgrReports.length > 0) {
+      if (cloudMgrReports) {
         localStorage.setItem(KEY_MANAGER_REPORTS, JSON.stringify(cloudMgrReports));
         window.dispatchEvent(new Event('educenter-db-change'));
       }

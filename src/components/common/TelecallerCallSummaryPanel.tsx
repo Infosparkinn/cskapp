@@ -46,9 +46,21 @@ export const TelecallerCallSummaryPanel: React.FC<TelecallerCallSummaryPanelProp
   title = 'Telecaller Call Count & Duration Summary',
   compact = false
 }) => {
+  const [activeVerifyReport, setActiveVerifyReport] = useState<DailyWorkReport | null>(null);
   const effectiveMonth = selectedMonth !== 'all' ? selectedMonth : undefined;
   const summary = dbService.getTelecallerCallSummary(branchId, selectedDate || undefined, effectiveMonth);
   const { rows, grandTotals } = summary;
+  const matchingReports = dbService.getWorkReports(selectedDate || undefined, undefined, branchId, effectiveMonth);
+
+  const findBestReportForStaff = (staffId: string): DailyWorkReport | undefined => {
+    const staffReps = matchingReports.filter(rep => rep.staffId === staffId && rep.telecalling);
+    // Prefer an unverified report with screenshots first
+    return (
+      staffReps.find(rep => (rep.telecalling?.callScreenshots?.length || 0) > 0 && rep.telecalling?.verifiedCalls === undefined) ||
+      staffReps.find(rep => (rep.telecalling?.callScreenshots?.length || 0) > 0) ||
+      staffReps[0]
+    );
+  };
 
   const handleExportSummary = () => {
     const headers = [
@@ -244,6 +256,12 @@ export const TelecallerCallSummaryPanel: React.FC<TelecallerCallSummaryPanelProp
                     <span className="inline-block px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-900 font-mono font-extrabold">
                       {formatCallDuration(r.totalDurationSeconds)}
                     </span>
+                    {r.reportsCount > 0 && r.totalDurationSeconds === 0 && r.screenshotsCount === 0 && (
+                      <span className="block text-[9px] text-amber-700 font-semibold mt-0.5">No screenshot</span>
+                    )}
+                    {r.screenshotsCount > 0 && r.verifiedReportsCount < r.reportsCount && r.totalDurationSeconds === 0 && (
+                      <span className="block text-[9px] text-indigo-700 font-semibold mt-0.5">Ready to scan</span>
+                    )}
                   </td>
                   <td className="py-2.5 px-2 text-center font-mono font-bold text-purple-800">
                     {formatCallDuration(r.avgDurationSeconds)}
@@ -261,13 +279,37 @@ export const TelecallerCallSummaryPanel: React.FC<TelecallerCallSummaryPanelProp
                         <span className="text-emerald-700 font-extrabold">{r.totalAdmissions}</span>
                       </td>
                       <td className="py-2.5 px-2 text-center">
-                        {r.screenshotsCount > 0 ? (
-                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-800 text-[10px] font-bold">
-                            <ImageIcon className="w-2.5 h-2.5" /> {r.screenshotsCount}
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-slate-400">—</span>
-                        )}
+                        {(() => {
+                          const targetRep = findBestReportForStaff(r.staffId);
+                          if (r.screenshotsCount > 0 && targetRep) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setActiveVerifyReport(targetRep)}
+                                className={`inline-flex items-center gap-1 px-2 py-1 rounded-xl text-[10px] font-bold cursor-pointer ${
+                                  r.verifiedReportsCount >= r.reportsCount
+                                    ? 'bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-200'
+                                    : 'bg-indigo-600 hover:bg-indigo-700 text-white shadow-2xs'
+                                }`}
+                              >
+                                <ScanLine className="w-3 h-3" />
+                                {r.verifiedReportsCount >= r.reportsCount ? `View (${r.screenshotsCount})` : `Scan (${r.screenshotsCount})`}
+                              </button>
+                            );
+                          }
+                          if (targetRep) {
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => setActiveVerifyReport(targetRep)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-bold cursor-pointer"
+                              >
+                                Verify
+                              </button>
+                            );
+                          }
+                          return <span className="text-[10px] text-slate-400">—</span>;
+                        })()}
                       </td>
                     </>
                   )}
@@ -276,6 +318,14 @@ export const TelecallerCallSummaryPanel: React.FC<TelecallerCallSummaryPanelProp
             </tbody>
           </table>
         </div>
+      )}
+
+      {activeVerifyReport && (
+        <CallDurationVerifyModal
+          report={activeVerifyReport}
+          verifierName={viewerRole === 'admin' ? 'Admin' : 'Admission Officer'}
+          onClose={() => setActiveVerifyReport(null)}
+        />
       )}
     </div>
   );

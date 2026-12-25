@@ -1,7 +1,8 @@
 // End-to-End Workflow Verification Script for CSK Academy & InfoSpark ERP/CRM
 // Verifies all business lifecycle workflows in Node.js
 
-// Polyfill localStorage & window for Node environment
+// Polyfill localStorage & window for Node environment (NEVER write test data to live Firestore!)
+globalThis.__DISABLE_CLOUD_SYNC__ = true;
 const storage = {};
 global.localStorage = {
   getItem: (key) => storage[key] ?? null,
