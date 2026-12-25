@@ -57,7 +57,7 @@ interface AdminDashboardProps {
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal }) => {
-  const { currentBranch, setCurrentBranch } = useAuth();
+  const { currentUser, currentBranch, setCurrentBranch } = useAuth();
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [activeTab, setActiveTab] = useState<
     | 'overview' 
@@ -428,7 +428,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="bg-purple-500/20 text-purple-300 border border-purple-400/30 text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full">
-                Headquarters Administration
+                Admin: {currentUser?.name || 'Headquarters'}
               </span>
               <span className="text-amber-300 text-xs font-semibold flex items-center gap-1">
                 <MapPin className="w-3.5 h-3.5" /> Salem, Tamil Nadu

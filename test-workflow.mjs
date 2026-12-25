@@ -41,8 +41,12 @@ const managers = dbService.getGeneralManagerList();
 const branchManagers = dbService.getBranchManagerList();
 const staffList = dbService.getStaffList();
 
-assert(admins.length >= 1, 'Level 1 (Admins) role exists');
-assert(managers.length >= 1, 'Level 2 (Manager) role exists');
+assert(admins.length === 3, `Exactly 3 named Admins loaded (found ${admins.length})`);
+assert(
+  ['Kalaiselvi', 'Prabu', 'Vimal'].every(n => admins.some(a => a.name === n)),
+  'All 3 Admins present: Kalaiselvi, Prabu, Vimal'
+);
+assert(managers.some(m => m.name === 'Raja Cyril'), 'Manager Raja Cyril present');
 assert(branchManagers.length >= 1, 'Level 3 (Branch Manager) role exists');
 assert(staffList.length === 8, `Exactly 8 new staff members loaded (found ${staffList.length})`);
 
@@ -66,7 +70,7 @@ assert(
 );
 
 const admissionOfficers = dbService.getAdmissionOfficerList();
-assert(admissionOfficers.length >= 1, 'Admission Officer role exists');
+assert(admissionOfficers.some(a => a.name === 'Karthick'), 'Admission Officer Karthick present');
 const telecallers = dbService.getTelecallerList();
 assert(telecallers.length === 4, `Admission Officer scope strictly matches 4 telecallers (found ${telecallers.length})`);
 assert(
@@ -180,6 +184,23 @@ const checkOut = dbService.staffCheckOut('usr-stf-anand', {
 assert(checkOut.logoutTime !== undefined, 'Staff check-out recorded punch logoutTime');
 assert(checkOut.checkOutLocation?.latitude === 11.6645, 'Check-out GPS location saved');
 assert(checkOut.totalHours !== undefined, 'Shift duration computed');
+
+// Verify Admin view-once auto-deletion
+const afterView = dbService.deleteAttendanceSelfieAfterView(checkIn.id, 'check_in', 'Kalaiselvi');
+assert(!afterView.checkInSelfie, 'Selfie deleted immediately after Admin views it');
+assert(afterView.checkInSelfieDeletedReason === 'viewed_by_admin', 'Deletion reason recorded as viewed_by_admin');
+assert(afterView.checkInSelfieViewedBy === 'Kalaiselvi', 'Viewing Admin name recorded (Kalaiselvi)');
+
+// Verify 12-hour TTL expiry auto-deletion
+const attKey = 'csk_staff_attendance_v6';
+const storedAtt = JSON.parse(global.localStorage.getItem(attKey));
+storedAtt[0].checkOutSelfie = 'data:image/jpeg;base64,/9j/expired';
+storedAtt[0].checkOutSelfieCapturedAt = Date.now() - (13 * 60 * 60 * 1000); // 13 hours ago
+global.localStorage.setItem(attKey, JSON.stringify(storedAtt));
+const purgedCount = dbService.purgeExpiredSelfies();
+const afterExpiry = dbService.getStaffAttendance()[0];
+assert(purgedCount >= 1 && !afterExpiry.checkOutSelfie, 'Selfie older than 12 hours auto-deleted');
+assert(afterExpiry.checkOutSelfieDeletedReason === 'expired_12h', 'Deletion reason recorded as expired_12h');
 
 // STAGE 5: OPERATING EXPENSES & MULTI-BRANCH P&L
 console.log('\n--- STAGE 5: EXPENSES & PROFIT & LOSS WORKFLOW ---');

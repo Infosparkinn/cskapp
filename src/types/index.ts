@@ -93,9 +93,17 @@ export interface StaffAttendance {
   // GPS Location tracking
   checkInLocation?: AttendanceLocation;
   checkOutLocation?: AttendanceLocation;
-  // Optional Selfie capture (strictly visible ONLY to Admins)
+  // Optional Selfie capture (strictly visible ONLY to Admins; auto-deleted after 12h or after Admin views)
   checkInSelfie?: string;
   checkOutSelfie?: string;
+  checkInSelfieCapturedAt?: number;
+  checkOutSelfieCapturedAt?: number;
+  checkInSelfieViewedBy?: string;
+  checkInSelfieViewedAt?: number;
+  checkOutSelfieViewedBy?: string;
+  checkOutSelfieViewedAt?: number;
+  checkInSelfieDeletedReason?: 'expired_12h' | 'viewed_by_admin';
+  checkOutSelfieDeletedReason?: 'expired_12h' | 'viewed_by_admin';
   timestamp: number;
 }
 

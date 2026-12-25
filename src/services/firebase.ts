@@ -105,6 +105,19 @@ export async function syncDocumentToCloud(collectionName: string, docId: string,
   }
 }
 
+// Replaces full document in Firestore (without merge) so deleted fields like selfies are truly purged in the cloud
+export async function replaceDocumentInCloud(collectionName: string, docId: string, data: any) {
+  const { db } = getFirebaseApp();
+  if (!db) return;
+  try {
+    const docRef = doc(db, collectionName, docId);
+    const cleaned = cleanUndefined(data);
+    await setDoc(docRef, cleaned, { merge: false });
+  } catch (err) {
+    console.warn(`Firestore replace note for ${collectionName}/${docId}:`, err);
+  }
+}
+
 export async function fetchCollectionFromCloud(collectionName: string): Promise<any[] | null> {
   const { db } = getFirebaseApp();
   if (!db) return null;

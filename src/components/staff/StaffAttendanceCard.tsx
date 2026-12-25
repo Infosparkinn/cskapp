@@ -482,7 +482,7 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
               </div>
 
               <p className="text-[11px] text-purple-800/80">
-                Selfies taken by Staff, Managers, and Branch Managers are strictly visible <strong>only to Admins</strong>.
+                Selfies taken by Staff, Managers, and Branch Managers are strictly visible <strong>only to Admins</strong> and are <strong>automatically deleted after 12 hours or after Admin views them</strong>.
               </p>
 
               {/* Hidden native camera input fallback for iPhone/Android */}

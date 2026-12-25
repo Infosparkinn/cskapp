@@ -30,7 +30,7 @@ import type {
   UserRole,
   AttendanceLocation
 } from '../types';
-import { syncDocumentToCloud, fetchCollectionFromCloud, subscribeToCloudCollection, deleteDocumentFromCloud } from './firebase';
+import { syncDocumentToCloud, replaceDocumentInCloud, fetchCollectionFromCloud, subscribeToCloudCollection, deleteDocumentFromCloud } from './firebase';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -150,7 +150,7 @@ export const BRANCHES: Branch[] = [
 ];
 
 // Storage keys (v8 - Real staff roster & 4-tier hierarchy: Admins -> Manager -> Branch Manager -> Staff)
-const KEY_USERS = 'csk_users_v7';
+const KEY_USERS = 'csk_users_v8';
 const KEY_STAFF_ATTENDANCE = 'csk_staff_attendance_v6';
 const KEY_STAFF_PERMISSIONS = 'csk_staff_permissions_v7';
 const KEY_LEAVE_REQUESTS = 'csk_leave_requests_v8';
@@ -165,10 +165,13 @@ const KEY_EXPENSES = 'csk_expenses_v1';
 const KEY_SALARY_SLIPS = 'csk_salary_slips_v2';
 const KEY_NOTICES = 'csk_notices_v1';
 
-// Legacy mock staff IDs/emails/names that must be removed and replaced
-const LEGACY_STAFF_IDS = new Set(['usr-stf-1', 'usr-stf-2', 'usr-stf-3', 'usr-stf-4']);
-const LEGACY_STAFF_EMAILS = new Set(['staff@cskacademy.com']);
-const LEGACY_STAFF_NAMES = new Set(['kavitha r', 'kavitha rajan', 'deepak sundaram', 'logesh kannan']);
+// Selfie auto-expiry duration: 12 hours
+export const SELFIE_TTL_MS = 12 * 60 * 60 * 1000;
+
+// Legacy mock staff IDs/emails/names & replaced generic accounts that must be removed
+const LEGACY_STAFF_IDS = new Set(['usr-stf-1', 'usr-stf-2', 'usr-stf-3', 'usr-stf-4', 'usr-admin-1', 'usr-gm-1', 'usr-ao-1']);
+const LEGACY_STAFF_EMAILS = new Set(['staff@cskacademy.com', 'admin@cskacademy.com', 'manager@cskacademy.com', 'admission@cskacademy.com']);
+const LEGACY_STAFF_NAMES = new Set(['kavitha r', 'kavitha rajan', 'deepak sundaram', 'logesh kannan', 'kalai sk (admin)', 'operations manager', 'admission officer']);
 
 export const ROLE_HIERARCHY: { role: UserRole; level: number; label: string; plural: string }[] = [
   { role: 'admin', level: 1, label: 'Admin', plural: 'Admins' },
@@ -250,17 +253,51 @@ export async function captureCurrentLocation(): Promise<{ location?: AttendanceL
 }
 
 export function isLegacyRemovedStaff(user: UserProfile): boolean {
-  if (user.role !== 'staff') return false;
   if (LEGACY_STAFF_IDS.has(user.id)) return true;
   if (user.email && LEGACY_STAFF_EMAILS.has(user.email.trim().toLowerCase())) return true;
   if (user.name && LEGACY_STAFF_NAMES.has(user.name.trim().toLowerCase())) return true;
   return false;
 }
 
+// Helper to purge any selfies older than 12 hours
+function purgeExpiredSelfiesInList(list: StaffAttendance[], now = Date.now()): { list: StaffAttendance[]; changedIds: string[] } {
+  const changedIds: string[] = [];
+  const updatedList = list.map(record => {
+    let changed = false;
+    const next: StaffAttendance = { ...record };
+
+    if (next.checkInSelfie) {
+      const capturedAt = next.checkInSelfieCapturedAt || next.timestamp;
+      if (now - capturedAt >= SELFIE_TTL_MS) {
+        delete next.checkInSelfie;
+        next.checkInSelfieDeletedReason = 'expired_12h';
+        changed = true;
+      }
+    }
+
+    if (next.checkOutSelfie) {
+      const capturedAt = next.checkOutSelfieCapturedAt || next.timestamp;
+      if (now - capturedAt >= SELFIE_TTL_MS) {
+        delete next.checkOutSelfie;
+        next.checkOutSelfieDeletedReason = 'expired_12h';
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      changedIds.push(next.id);
+    }
+    return next;
+  });
+
+  return { list: updatedList, changedIds };
+}
+
 // Wipe legacy test data cache
 try {
   localStorage.removeItem('csk_users_v3');
   localStorage.removeItem('csk_users_v6');
+  localStorage.removeItem('csk_users_v7');
   localStorage.removeItem('csk_staff_attendance_v3');
   localStorage.removeItem('csk_staff_attendance_v5');
   localStorage.removeItem('csk_staff_permissions_v6');
@@ -355,33 +392,59 @@ const INITIAL_COURSES: Course[] = [
 
 const INITIAL_USERS: UserProfile[] = [
   // ==========================================================
-  // HIERARCHY LEVEL 1: ADMINS
+  // HIERARCHY LEVEL 1: ADMINS (Kalaiselvi, Prabu, Vimal)
   // ==========================================================
   {
-    id: 'usr-admin-1',
-    username: 'admin',
-    email: 'admin@cskacademy.com',
+    id: 'usr-admin-kalaiselvi',
+    username: 'kalaiselvi',
+    email: 'kalaiselvi@cskacademy.com',
     password: 'admin123',
     role: 'admin',
-    name: 'Kalai SK (Admin)',
-    phone: '9845012345',
+    name: 'Kalaiselvi',
+    phone: '9845012341',
     createdAt: '2026-01-01',
-    designation: 'Managing Director & Head of Centers (Salem)',
+    designation: 'Admin',
+    branchId: 'new_bus_stand',
+    branchName: 'CSK Academy & InfoSpark Innovation Pvt Ltd'
+  },
+  {
+    id: 'usr-admin-prabu',
+    username: 'prabu',
+    email: 'prabu@cskacademy.com',
+    password: 'admin123',
+    role: 'admin',
+    name: 'Prabu',
+    phone: '9845012342',
+    createdAt: '2026-01-01',
+    designation: 'Admin',
+    branchId: 'new_bus_stand',
+    branchName: 'CSK Academy & InfoSpark Innovation Pvt Ltd'
+  },
+  {
+    id: 'usr-admin-vimal',
+    username: 'vimal',
+    email: 'vimal@cskacademy.com',
+    password: 'admin123',
+    role: 'admin',
+    name: 'Vimal',
+    phone: '9845012343',
+    createdAt: '2026-01-01',
+    designation: 'Admin',
     branchId: 'new_bus_stand',
     branchName: 'CSK Academy & InfoSpark Innovation Pvt Ltd'
   },
 
   // ==========================================================
-  // HIERARCHY LEVEL 2: MANAGER (All Branches)
+  // HIERARCHY LEVEL 2: MANAGER (Raja Cyril - All Branches)
   // ==========================================================
   {
-    id: 'usr-gm-1',
-    username: 'manager',
+    id: 'usr-gm-raja',
+    username: 'rajacyril',
     managerId: 'GM-001',
-    email: 'manager@cskacademy.com',
+    email: 'rajacyril@cskacademy.com',
     password: 'manager123',
     role: 'manager',
-    name: 'Operations Manager',
+    name: 'Raja Cyril',
     phone: '9845012340',
     createdAt: '2026-01-03',
     designation: 'General Manager (All Salem Branches)',
@@ -422,16 +485,16 @@ const INITIAL_USERS: UserProfile[] = [
   },
 
   // ==========================================================
-  // HIERARCHY: ADMISSION OFFICER (Telecallers Only)
+  // HIERARCHY: ADMISSION OFFICER (Karthick - Telecallers Only)
   // ==========================================================
   {
-    id: 'usr-ao-1',
-    username: 'admission_officer',
+    id: 'usr-ao-karthick',
+    username: 'karthick',
     managerId: 'AO-001',
-    email: 'admission@cskacademy.com',
+    email: 'karthick@cskacademy.com',
     password: 'admission123',
     role: 'admission_officer',
-    name: 'Admission Officer',
+    name: 'Karthick',
     phone: '9845012350',
     createdAt: '2026-12-25',
     designation: 'Admission Officer (Telecalling Head)',
@@ -1008,10 +1071,6 @@ function normalizeUsers(rawUsers: UserProfile[]): { users: UserProfile[]; update
       next.role = 'branch_manager';
       updated = true;
     }
-    if (next.role === 'admin' && (next.name.includes('Ramesh') || next.name === 'Admin' || next.name !== 'Kalai SK (Admin)')) {
-      next.name = 'Kalai SK (Admin)';
-      updated = true;
-    }
     if (!next.password) {
       next.password =
         next.role === 'admin'
@@ -1321,9 +1380,18 @@ export const dbService = {
     };
   },
 
-  // STAFF ATTENDANCE
+  // STAFF ATTENDANCE (auto-purges selfies older than 12 hours on read)
   getStaffAttendance(date?: string, branchId?: BranchId | 'all', month?: string): StaffAttendance[] {
-    let list = loadFromStorage<StaffAttendance[]>(KEY_STAFF_ATTENDANCE, INITIAL_STAFF_ATTENDANCE);
+    const rawList = loadFromStorage<StaffAttendance[]>(KEY_STAFF_ATTENDANCE, INITIAL_STAFF_ATTENDANCE);
+    const { list: purgedList, changedIds } = purgeExpiredSelfiesInList(rawList);
+    if (changedIds.length > 0) {
+      saveToStorage(KEY_STAFF_ATTENDANCE, purgedList);
+      changedIds.forEach(id => {
+        const rec = purgedList.find(r => r.id === id);
+        if (rec) replaceDocumentInCloud('staff_attendance', id, rec);
+      });
+    }
+    let list = purgedList;
     if (date) {
       list = list.filter(a => a.date === date);
     }
@@ -1340,6 +1408,50 @@ export const dbService = {
     return list;
   },
 
+  purgeExpiredSelfies(): number {
+    const rawList = loadFromStorage<StaffAttendance[]>(KEY_STAFF_ATTENDANCE, INITIAL_STAFF_ATTENDANCE);
+    const { list: purgedList, changedIds } = purgeExpiredSelfiesInList(rawList);
+    if (changedIds.length > 0) {
+      saveToStorage(KEY_STAFF_ATTENDANCE, purgedList);
+      changedIds.forEach(id => {
+        const rec = purgedList.find(r => r.id === id);
+        if (rec) replaceDocumentInCloud('staff_attendance', id, rec);
+      });
+    }
+    return changedIds.length;
+  },
+
+  deleteAttendanceSelfieAfterView(
+    attendanceId: string,
+    which: 'check_in' | 'check_out',
+    viewerName: string
+  ): StaffAttendance | null {
+    const list = loadFromStorage<StaffAttendance[]>(KEY_STAFF_ATTENDANCE, INITIAL_STAFF_ATTENDANCE);
+    const idx = list.findIndex(a => a.id === attendanceId);
+    if (idx === -1) return null;
+
+    const now = Date.now();
+    const updated: StaffAttendance = { ...list[idx] };
+    if (which === 'check_in') {
+      if (!updated.checkInSelfie) return updated;
+      delete updated.checkInSelfie;
+      updated.checkInSelfieViewedBy = viewerName;
+      updated.checkInSelfieViewedAt = now;
+      updated.checkInSelfieDeletedReason = 'viewed_by_admin';
+    } else {
+      if (!updated.checkOutSelfie) return updated;
+      delete updated.checkOutSelfie;
+      updated.checkOutSelfieViewedBy = viewerName;
+      updated.checkOutSelfieViewedAt = now;
+      updated.checkOutSelfieDeletedReason = 'viewed_by_admin';
+    }
+
+    list[idx] = updated;
+    saveToStorage(KEY_STAFF_ATTENDANCE, list);
+    replaceDocumentInCloud('staff_attendance', updated.id, updated);
+    return updated;
+  },
+
   getStaffTodayAttendance(staffId: string): StaffAttendance | undefined {
     const today = getTodayDate();
     const list = this.getStaffAttendance(today);
@@ -1354,6 +1466,7 @@ export const dbService = {
   ): StaffAttendance {
     const today = getTodayDate();
     const nowTime = getCurrentTime();
+    const nowMs = Date.now();
     const list = loadFromStorage<StaffAttendance[]>(KEY_STAFF_ATTENDANCE, INITIAL_STAFF_ATTENDANCE);
     
     const existingIdx = list.findIndex(a => a.staffId === staffId && a.date === today);
@@ -1365,7 +1478,7 @@ export const dbService = {
     const resolvedBranchId = branchId || staffUser?.branchId || 'dadagapatty';
 
     const newRecord: StaffAttendance = {
-      id: 'stf-att-' + Date.now(),
+      id: 'stf-att-' + nowMs,
       staffId,
       staffName,
       branchId: resolvedBranchId,
@@ -1374,7 +1487,8 @@ export const dbService = {
       status: 'present',
       checkInLocation: options?.location,
       checkInSelfie: options?.selfie,
-      timestamp: Date.now()
+      checkInSelfieCapturedAt: options?.selfie ? nowMs : undefined,
+      timestamp: nowMs
     };
 
     list.unshift(newRecord);
@@ -1389,6 +1503,7 @@ export const dbService = {
   ): StaffAttendance | null {
     const today = getTodayDate();
     const nowTime = getCurrentTime();
+    const nowMs = Date.now();
     const list = loadFromStorage<StaffAttendance[]>(KEY_STAFF_ATTENDANCE, INITIAL_STAFF_ATTENDANCE);
     const existing = list.find(a => a.staffId === staffId && a.date === today);
     if (!existing) return null;
@@ -1396,7 +1511,10 @@ export const dbService = {
     existing.logoutTime = nowTime;
     existing.totalHours = calculateShiftHours(existing.loginTime, nowTime);
     if (options?.location) existing.checkOutLocation = options.location;
-    if (options?.selfie) existing.checkOutSelfie = options.selfie;
+    if (options?.selfie) {
+      existing.checkOutSelfie = options.selfie;
+      existing.checkOutSelfieCapturedAt = nowMs;
+    }
     saveToStorage(KEY_STAFF_ATTENDANCE, list);
     syncDocumentToCloud('staff_attendance', existing.id, existing);
     return existing;
@@ -1877,7 +1995,12 @@ export const dbService = {
       }
       const cloudStaffAtt = await fetchCollectionFromCloud('staff_attendance');
       if (cloudStaffAtt && cloudStaffAtt.length > 0) {
-        saveToStorage(KEY_STAFF_ATTENDANCE, cloudStaffAtt);
+        const { list: purged, changedIds } = purgeExpiredSelfiesInList(cloudStaffAtt as StaffAttendance[]);
+        saveToStorage(KEY_STAFF_ATTENDANCE, purged);
+        changedIds.forEach(id => {
+          const rec = purged.find(r => r.id === id);
+          if (rec) replaceDocumentInCloud('staff_attendance', id, rec);
+        });
       }
       const cloudStaffPerms = await fetchCollectionFromCloud('staff_permissions');
       if (cloudStaffPerms && cloudStaffPerms.length > 0) {
@@ -2544,7 +2667,8 @@ export const dbService = {
 
     const unsubStaffAtt = subscribeToCloudCollection('staff_attendance', (cloudStaffAtt) => {
       if (cloudStaffAtt && cloudStaffAtt.length > 0) {
-        localStorage.setItem(KEY_STAFF_ATTENDANCE, JSON.stringify(cloudStaffAtt));
+        const { list: purged } = purgeExpiredSelfiesInList(cloudStaffAtt as StaffAttendance[]);
+        localStorage.setItem(KEY_STAFF_ATTENDANCE, JSON.stringify(purged));
         window.dispatchEvent(new Event('educenter-db-change'));
       }
     });

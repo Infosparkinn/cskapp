@@ -51,7 +51,7 @@ export const StudentManager: React.FC<{ initialBranch?: BranchId | 'all' }> = ({
   const [paymentStudent, setPaymentStudent] = useState<UserProfile | null>(null);
   const [paymentAmount, setPaymentAmount] = useState<string>('');
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('cash');
-  const [paymentStaff, setPaymentStaff] = useState<string>('Kalai SK (Admin)');
+  const [paymentStaff, setPaymentStaff] = useState<string>('Kalaiselvi');
   const [paymentNotes, setPaymentNotes] = useState<string>('');
   const [paymentSuccess, setPaymentSuccess] = useState(false);
 
@@ -116,7 +116,7 @@ export const StudentManager: React.FC<{ initialBranch?: BranchId | 'all' }> = ({
 
     dbService.updateStudentFees(paymentStudent.id, amount, {
       paymentMode,
-      collectedBy: paymentStaff.trim() || 'Kalai SK (Admin)',
+      collectedBy: paymentStaff.trim() || 'Center Admin',
       notes: paymentNotes.trim()
     });
     setPaymentSuccess(true);
@@ -479,7 +479,7 @@ export const StudentManager: React.FC<{ initialBranch?: BranchId | 'all' }> = ({
                             setPaymentStudent(student);
                             setPaymentAmount('');
                             setPaymentMode('cash');
-                            setPaymentStaff('Kalai SK (Admin)');
+                            setPaymentStaff('Kalaiselvi');
                             setPaymentNotes('');
                           }}
                           className="px-2 py-0.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-md text-[10px] font-semibold border border-blue-200 cursor-pointer"
@@ -692,13 +692,16 @@ export const StudentManager: React.FC<{ initialBranch?: BranchId | 'all' }> = ({
                   />
                   <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                     <span className="text-[10px] text-slate-400">Quick fill:</span>
-                    <button
-                      type="button"
-                      onClick={() => setPaymentStaff('Kalai SK (Admin)')}
-                      className="px-2 py-0.5 text-[10px] bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-md font-bold cursor-pointer"
-                    >
-                      Kalai SK (Admin)
-                    </button>
+                    {['Kalaiselvi', 'Prabu', 'Vimal'].map(adminName => (
+                      <button
+                        key={adminName}
+                        type="button"
+                        onClick={() => setPaymentStaff(adminName)}
+                        className="px-2 py-0.5 text-[10px] bg-blue-100 hover:bg-blue-200 text-blue-800 rounded-md font-bold cursor-pointer"
+                      >
+                        {adminName}
+                      </button>
+                    ))}
                   </div>
                 </div>
 

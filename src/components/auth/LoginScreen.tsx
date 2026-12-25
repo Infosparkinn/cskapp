@@ -484,7 +484,7 @@ export const LoginScreen: React.FC = () => {
                         </div>
                         <input
                           type="text"
-                          placeholder="e.g. admin, manager, staff, student"
+                          placeholder="e.g. kalaiselvi, prabu, vimal, rajacyril, karthick"
                           value={cpIdentifier}
                           onChange={e => {
                             setCpIdentifier(e.target.value);

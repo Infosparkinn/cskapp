@@ -31,15 +31,41 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
   initialMonth = 'all',
   viewerRole
 }) => {
-  const { role: authRole } = useAuth();
+  const { role: authRole, currentUser } = useAuth();
   const isAdminViewer = (viewerRole || authRole) === 'admin';
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [selectedMonth, setSelectedMonth] = useState<string>(initialMonth);
   const [selectedBranch, setSelectedBranch] = useState<BranchId | 'all'>(initialBranch);
   const [selectedStaffId, setSelectedStaffId] = useState<string>('all');
   const [reportSection, setReportSection] = useState<'work_reports' | 'manager_reports' | 'staff_attendance' | 'student_attendance' | 'leaves_permissions'>('work_reports');
-  const [previewSelfie, setPreviewSelfie] = useState<{ src: string; title: string; subtitle: string } | null>(null);
+  const [previewSelfie, setPreviewSelfie] = useState<{
+    attendanceId: string;
+    which: 'check_in' | 'check_out';
+    src: string;
+    title: string;
+    subtitle: string;
+  } | null>(null);
   const [dbVersion, setDbVersion] = useState(0);
+
+  const closeAndDeleteSelfie = () => {
+    if (previewSelfie && isAdminViewer) {
+      dbService.deleteAttendanceSelfieAfterView(
+        previewSelfie.attendanceId,
+        previewSelfie.which,
+        currentUser?.name || 'Admin'
+      );
+    }
+    setPreviewSelfie(null);
+  };
+
+  const getRemainingSelfieLabel = (capturedAt?: number, fallbackTs?: number): string => {
+    const base = capturedAt || fallbackTs;
+    if (!base) return 'Expires in 12h';
+    const remainingMs = Math.max(0, base + 12 * 60 * 60 * 1000 - Date.now());
+    const hrs = Math.floor(remainingMs / (60 * 60 * 1000));
+    const mins = Math.floor((remainingMs % (60 * 60 * 1000)) / (60 * 1000));
+    return hrs > 0 ? `${hrs}h ${mins}m left` : `${mins}m left`;
+  };
 
   // Sync branch and month when parent changes
   useEffect(() => {
@@ -830,14 +856,16 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
                           </div>
                         )}
 
-                        {/* Selfie Photos — STRICTLY VISIBLE ONLY TO ADMINS */}
-                        {(att.checkInSelfie || att.checkOutSelfie) && (
+                        {/* Selfie Photos — STRICTLY VISIBLE ONLY TO ADMINS; AUTO-DELETED AFTER 12H OR AFTER VIEW */}
+                        {(att.checkInSelfie || att.checkOutSelfie || att.checkInSelfieDeletedReason || att.checkOutSelfieDeletedReason) && (
                           isAdminViewer ? (
                             <div className="mt-2 flex flex-wrap items-center gap-2.5">
                               {att.checkInSelfie && (
                                 <button
                                   type="button"
                                   onClick={() => setPreviewSelfie({
+                                    attendanceId: att.id,
+                                    which: 'check_in',
                                     src: att.checkInSelfie!,
                                     title: `${att.staffName} — Check-In Selfie`,
                                     subtitle: `${att.date} at ${att.loginTime}${att.checkInLocation?.address ? ` • ${att.checkInLocation.address}` : ''}`
@@ -853,14 +881,28 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
                                     <span className="text-[10px] font-extrabold text-purple-800 flex items-center gap-1">
                                       <Camera className="w-3 h-3" /> In Selfie
                                     </span>
-                                    <span className="text-[9px] text-slate-400 group-hover:text-purple-600">Tap to zoom</span>
+                                    <span className="text-[9px] text-rose-600 font-semibold block">
+                                      {getRemainingSelfieLabel(att.checkInSelfieCapturedAt, att.timestamp)}
+                                    </span>
+                                    <span className="text-[9px] text-slate-400 group-hover:text-purple-600">View once &amp; delete</span>
                                   </div>
                                 </button>
                               )}
+                              {!att.checkInSelfie && att.checkInSelfieDeletedReason && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-xl text-[10px] font-semibold text-slate-600">
+                                  <Lock className="w-3 h-3 text-slate-400" />
+                                  {att.checkInSelfieDeletedReason === 'viewed_by_admin'
+                                    ? `In Selfie viewed & deleted by ${att.checkInSelfieViewedBy || 'Admin'}`
+                                    : 'In Selfie auto-deleted (12h expired)'}
+                                </span>
+                              )}
+
                               {att.checkOutSelfie && (
                                 <button
                                   type="button"
                                   onClick={() => setPreviewSelfie({
+                                    attendanceId: att.id,
+                                    which: 'check_out',
                                     src: att.checkOutSelfie!,
                                     title: `${att.staffName} — Check-Out Selfie`,
                                     subtitle: `${att.date} at ${att.logoutTime || '--:--'}${att.checkOutLocation?.address ? ` • ${att.checkOutLocation.address}` : ''}`
@@ -876,17 +918,28 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
                                     <span className="text-[10px] font-extrabold text-amber-800 flex items-center gap-1">
                                       <Camera className="w-3 h-3" /> Out Selfie
                                     </span>
-                                    <span className="text-[9px] text-slate-400 group-hover:text-amber-600">Tap to zoom</span>
+                                    <span className="text-[9px] text-rose-600 font-semibold block">
+                                      {getRemainingSelfieLabel(att.checkOutSelfieCapturedAt, att.timestamp)}
+                                    </span>
+                                    <span className="text-[9px] text-slate-400 group-hover:text-amber-600">View once &amp; delete</span>
                                   </div>
                                 </button>
                               )}
+                              {!att.checkOutSelfie && att.checkOutSelfieDeletedReason && (
+                                <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-xl text-[10px] font-semibold text-slate-600">
+                                  <Lock className="w-3 h-3 text-slate-400" />
+                                  {att.checkOutSelfieDeletedReason === 'viewed_by_admin'
+                                    ? `Out Selfie viewed & deleted by ${att.checkOutSelfieViewedBy || 'Admin'}`
+                                    : 'Out Selfie auto-deleted (12h expired)'}
+                                </span>
+                              )}
                             </div>
-                          ) : (
+                          ) : (att.checkInSelfie || att.checkOutSelfie) ? (
                             <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-1 bg-purple-50 border border-purple-200 rounded-xl text-[10px] font-bold text-purple-800">
                               <Lock className="w-3 h-3" />
-                              Selfie Attached (Admin Only)
+                              Selfie Attached (Admin Only • Auto-deletes in 12h)
                             </div>
-                          )
+                          ) : null
                         )}
                       </div>
 
@@ -971,11 +1024,11 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
       </div>
       )}
 
-      {/* ADMIN-ONLY SELFIE PREVIEW LIGHTBOX */}
+      {/* ADMIN-ONLY SELFIE PREVIEW LIGHTBOX (Deletes immediately on close) */}
       {isAdminViewer && previewSelfie && (
         <div
           className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setPreviewSelfie(null)}
+          onClick={closeAndDeleteSelfie}
         >
           <div
             className="bg-white rounded-3xl max-w-md w-full p-4 shadow-2xl space-y-3"
@@ -984,22 +1037,33 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
             <div className="flex items-start justify-between gap-2">
               <div>
                 <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
-                  <Lock className="w-2.5 h-2.5" /> Admin Only Photo
+                  <Lock className="w-2.5 h-2.5" /> Admin Only • View-Once Photo
                 </span>
                 <h4 className="font-extrabold text-slate-900 text-sm mt-1">{previewSelfie.title}</h4>
                 <p className="text-[11px] text-slate-500">{previewSelfie.subtitle}</p>
               </div>
               <button
                 type="button"
-                onClick={() => setPreviewSelfie(null)}
+                onClick={closeAndDeleteSelfie}
                 className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full cursor-pointer"
+                title="Close & permanently delete photo"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
             <div className="rounded-2xl overflow-hidden bg-slate-900 border border-slate-200">
-              <img src={previewSelfie.src} alt={previewSelfie.title} className="w-full max-h-[65vh] object-contain" />
+              <img src={previewSelfie.src} alt={previewSelfie.title} className="w-full max-h-[60vh] object-contain" />
             </div>
+            <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-[11px] text-rose-800 font-semibold">
+              This selfie will be <strong>permanently deleted</strong> from this device and cloud once you close this preview (it also auto-expires after 12 hours).
+            </div>
+            <button
+              type="button"
+              onClick={closeAndDeleteSelfie}
+              className="w-full py-2.5 bg-rose-600 hover:bg-rose-700 text-white rounded-xl text-xs font-extrabold cursor-pointer transition-colors"
+            >
+              Done &amp; Permanently Delete Photo
+            </button>
           </div>
         </div>
       )}

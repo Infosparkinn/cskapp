@@ -16,11 +16,17 @@ export const App: React.FC = () => {
   const [isCloudModalOpen, setIsCloudModalOpen] = useState(false);
 
   useEffect(() => {
+    // Purge any selfies older than 12 hours immediately and every 60 seconds
+    dbService.purgeExpiredSelfies();
+    const purgeTimer = setInterval(() => {
+      dbService.purgeExpiredSelfies();
+    }, 60 * 1000);
     // Auto-sync with Firebase Spark Plan on startup
     dbService.syncWithCloud().catch(() => {});
     // Start real-time Firestore multi-device sync listener
     const cleanup = dbService.initCloudListeners();
     return () => {
+      clearInterval(purgeTimer);
       if (cleanup) cleanup();
     };
   }, []);
