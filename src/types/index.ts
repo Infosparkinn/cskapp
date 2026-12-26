@@ -452,6 +452,7 @@ export interface LmsDocument {
   pdfData?: string;
   chunkCount?: number;
   externalUrl?: string;
+  driveFileId?: string;
   uploadedBy: string;
   uploadedById?: string;
   uploadedByRole: UserRole;

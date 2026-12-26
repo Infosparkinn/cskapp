@@ -17,7 +17,11 @@ import {
   Link as LinkIcon,
   GraduationCap,
   Calendar,
-  User
+  User,
+  CloudUpload,
+  Settings,
+  Copy,
+  Check
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { dbService, getTodayDate, getRoleLabel } from '../../services/db';
@@ -37,6 +41,15 @@ import {
   loadLmsPdfData,
   openOrDownloadPdf
 } from '../../services/lmsPdfStorage';
+import {
+  MAX_DRIVE_PDF_BYTES,
+  getLocalLmsDriveConfig,
+  saveLmsDriveConfig,
+  isValidAppsScriptUrl,
+  uploadPdfToGoogleDrive,
+  GOOGLE_DRIVE_UPLOAD_APPS_SCRIPT,
+  type LmsDriveConfig
+} from '../../services/googleDriveUpload';
 import type { LmsDocument, LmsDocumentCategory, UserProfile, UserRole, BranchId } from '../../types';
 
 interface LMSManagerProps {
@@ -57,9 +70,22 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
   const effectiveRole = viewerRole || effectiveUser?.role || 'student';
   const isStudent = effectiveRole === 'student';
   const canUpload = canUserUploadLms(effectiveUser);
+  const canConfigureDrive =
+    effectiveRole === 'admin' ||
+    effectiveRole === 'manager' ||
+    effectiveRole === 'branch_manager';
   const isNative = Capacitor.isNativePlatform();
 
   const [dbVersion, setDbVersion] = useState(0);
+  const [driveConfig, setDriveConfig] = useState<LmsDriveConfig | null>(() => getLocalLmsDriveConfig());
+  const [showDriveSetupModal, setShowDriveSetupModal] = useState(false);
+  const [driveUrlInput, setDriveUrlInput] = useState('');
+  const [driveFolderInput, setDriveFolderInput] = useState('');
+  const [driveSecretInput, setDriveSecretInput] = useState('');
+  const [driveSetupError, setDriveSetupError] = useState<string | null>(null);
+  const [driveSetupSaving, setDriveSetupSaving] = useState(false);
+  const [scriptCopied, setScriptCopied] = useState(false);
+  const maxPdfBytes = driveConfig ? MAX_DRIVE_PDF_BYTES : MAX_DIRECT_PDF_BYTES;
   const courses = useMemo(() => dbService.getCourses(), [dbVersion]);
 
   const matchedStudentCourse = useMemo(() => {
@@ -104,12 +130,63 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
-  // Live listener for cross-device updates
+  // Live listener for cross-device updates & Google Drive config changes
   useEffect(() => {
     const handleDbChange = () => setDbVersion(v => v + 1);
+    const handleDriveChange = () => setDriveConfig(getLocalLmsDriveConfig());
     window.addEventListener('educenter-db-change', handleDbChange);
-    return () => window.removeEventListener('educenter-db-change', handleDbChange);
+    window.addEventListener('educenter-lms-drive-change', handleDriveChange);
+    return () => {
+      window.removeEventListener('educenter-db-change', handleDbChange);
+      window.removeEventListener('educenter-lms-drive-change', handleDriveChange);
+    };
   }, []);
+
+  const openDriveSetup = () => {
+    const current = getLocalLmsDriveConfig();
+    setDriveUrlInput(current?.scriptUrl || '');
+    setDriveFolderInput(current?.folderId || '');
+    setDriveSecretInput(current?.secretToken || '');
+    setDriveSetupError(null);
+    setShowDriveSetupModal(true);
+  };
+
+  const handleSaveDriveConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDriveSetupError(null);
+    const cleanUrl = driveUrlInput.trim();
+    if (!isValidAppsScriptUrl(cleanUrl)) {
+      setDriveSetupError('Please paste a valid Google Apps Script Web App URL starting with https://script.google.com/macros/s/ and ending with /exec');
+      return;
+    }
+    setDriveSetupSaving(true);
+    try {
+      const cfg: LmsDriveConfig = {
+        scriptUrl: cleanUrl,
+        folderId: driveFolderInput.trim() || undefined,
+        secretToken: driveSecretInput.trim() || undefined,
+        updatedBy: effectiveUser?.name || 'Admin'
+      };
+      await saveLmsDriveConfig(cfg);
+      setDriveConfig(cfg);
+      setShowDriveSetupModal(false);
+      setStatusBanner({
+        type: 'success',
+        text: 'Google Drive auto-upload connected and synced to all devices! Direct PDF uploads now save straight to Google Drive (0 bytes in Firebase).'
+      });
+      setTimeout(() => setStatusBanner(null), 5000);
+    } catch (err: any) {
+      setDriveSetupError(err?.message || 'Failed to save Google Drive config.');
+    } finally {
+      setDriveSetupSaving(false);
+    }
+  };
+
+  const handleCopyAppsScript = () => {
+    navigator.clipboard?.writeText(GOOGLE_DRIVE_UPLOAD_APPS_SCRIPT).catch(() => {});
+    setScriptCopied(true);
+    setTimeout(() => setScriptCopied(false), 2500);
+  };
 
   // Keep selected course synced when student course or course list loads
   useEffect(() => {
@@ -180,7 +257,7 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
       setSelectedFile(null);
       return;
     }
-    const validationError = validatePdfFile(file, MAX_DIRECT_PDF_BYTES);
+    const validationError = validatePdfFile(file, maxPdfBytes);
     if (validationError) {
       setUploadError(validationError);
       setSelectedFile(null);
@@ -245,36 +322,71 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
           setIsUploading(false);
           return;
         }
-        const err = validatePdfFile(selectedFile, MAX_DIRECT_PDF_BYTES);
+        const err = validatePdfFile(selectedFile, maxPdfBytes);
         if (err) {
           setUploadError(err);
           setIsUploading(false);
           return;
         }
 
+        const safeFileName = normalizePdfFileName(selectedFile.name);
         const dataUrl = await fileToPdfDataUrl(selectedFile);
-        const stored = await storeLmsPdfPayload(docId, dataUrl);
 
-        dbService.addLmsDocument({
-          id: docId,
-          courseId: targetCourse.id,
-          courseName: targetCourse.name,
-          category: uploadCategory,
-          title: uploadTitle.trim(),
-          moduleLabel: uploadModuleLabel.trim() || undefined,
-          description: uploadDescription.trim() || undefined,
-          fileName: normalizePdfFileName(selectedFile.name),
-          fileSize: selectedFile.size,
-          mimeType: 'application/pdf',
-          storageMode: stored.storageMode,
-          pdfData: stored.inlineData,
-          chunkCount: stored.chunkCount,
-          uploadedBy: effectiveUser.name,
-          uploadedById: effectiveUser.id,
-          uploadedByRole: effectiveUser.role,
-          branchId: branchId && branchId !== 'all' ? branchId : effectiveUser.branchId,
-          date: getTodayDate()
-        });
+        // When Google Drive auto-upload is connected, upload PDF straight to Google Drive
+        // and save ONLY the metadata + Google Drive link in Firebase (0 PDF bytes in Firestore!)
+        if (driveConfig && isValidAppsScriptUrl(driveConfig.scriptUrl)) {
+          const driveRes = await uploadPdfToGoogleDrive(driveConfig, {
+            fileName: safeFileName,
+            courseName: targetCourse.name,
+            category: uploadCategory,
+            dataUrl,
+            uploadedBy: effectiveUser.name
+          });
+
+          dbService.addLmsDocument({
+            id: docId,
+            courseId: targetCourse.id,
+            courseName: targetCourse.name,
+            category: uploadCategory,
+            title: uploadTitle.trim(),
+            moduleLabel: uploadModuleLabel.trim() || undefined,
+            description: uploadDescription.trim() || undefined,
+            fileName: driveRes.fileName || safeFileName,
+            fileSize: selectedFile.size,
+            mimeType: 'application/pdf',
+            storageMode: 'external',
+            externalUrl: driveRes.viewUrl,
+            driveFileId: driveRes.fileId,
+            uploadedBy: effectiveUser.name,
+            uploadedById: effectiveUser.id,
+            uploadedByRole: effectiveUser.role,
+            branchId: branchId && branchId !== 'all' ? branchId : effectiveUser.branchId,
+            date: getTodayDate()
+          });
+        } else {
+          const stored = await storeLmsPdfPayload(docId, dataUrl);
+
+          dbService.addLmsDocument({
+            id: docId,
+            courseId: targetCourse.id,
+            courseName: targetCourse.name,
+            category: uploadCategory,
+            title: uploadTitle.trim(),
+            moduleLabel: uploadModuleLabel.trim() || undefined,
+            description: uploadDescription.trim() || undefined,
+            fileName: safeFileName,
+            fileSize: selectedFile.size,
+            mimeType: 'application/pdf',
+            storageMode: stored.storageMode,
+            pdfData: stored.inlineData,
+            chunkCount: stored.chunkCount,
+            uploadedBy: effectiveUser.name,
+            uploadedById: effectiveUser.id,
+            uploadedByRole: effectiveUser.role,
+            branchId: branchId && branchId !== 'all' ? branchId : effectiveUser.branchId,
+            date: getTodayDate()
+          });
+        }
       }
 
       setSelectedCourseId(targetCourse.id);
@@ -282,7 +394,10 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
       setShowUploadModal(false);
       setStatusBanner({
         type: 'success',
-        text: `${uploadCategory === 'syllabus' ? 'Syllabus' : 'Study Material'} PDF "${uploadTitle.trim()}" uploaded for ${targetCourse.name}.`
+        text:
+          uploadMode === 'file' && driveConfig
+            ? `${uploadCategory === 'syllabus' ? 'Syllabus' : 'Study Material'} PDF "${uploadTitle.trim()}" uploaded directly to Google Drive & linked for ${targetCourse.name}.`
+            : `${uploadCategory === 'syllabus' ? 'Syllabus' : 'Study Material'} PDF "${uploadTitle.trim()}" uploaded for ${targetCourse.name}.`
       });
       setTimeout(() => setStatusBanner(null), 4000);
     } catch (err: any) {
@@ -436,14 +551,31 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
           </div>
 
           {canUpload ? (
-            <button
-              type="button"
-              onClick={() => openUploadModal(activeTab)}
-              className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-extrabold rounded-2xl text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-600/25 transition-all cursor-pointer"
-            >
-              <Upload className="w-4 h-4" />
-              Upload PDF
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {canConfigureDrive && (
+                <button
+                  type="button"
+                  onClick={openDriveSetup}
+                  className={`px-3 py-2.5 rounded-2xl text-xs font-bold flex items-center gap-1.5 border transition-all cursor-pointer ${
+                    driveConfig
+                      ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40 hover:bg-emerald-500/30'
+                      : 'bg-amber-500/20 text-amber-200 border-amber-400/40 hover:bg-amber-500/30'
+                  }`}
+                  title="Configure Google Drive Auto-Upload"
+                >
+                  {driveConfig ? <CloudUpload className="w-4 h-4" /> : <Settings className="w-4 h-4" />}
+                  {driveConfig ? 'Drive Connected' : 'Setup Google Drive'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => openUploadModal(activeTab)}
+                className="px-4 py-2.5 bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white font-extrabold rounded-2xl text-xs flex items-center gap-1.5 shadow-lg shadow-emerald-600/25 transition-all cursor-pointer"
+              >
+                <Upload className="w-4 h-4" />
+                Upload PDF
+              </button>
+            </div>
           ) : !isStudent ? (
             <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-white/10 border border-white/15 text-[11px] font-bold text-blue-100">
               <Lock className="w-3.5 h-3.5 text-amber-300" />
@@ -632,8 +764,10 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
                             </span>
                           )}
                           {doc.storageMode === 'external' && (
-                            <span className="text-[9px] font-bold bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full">
-                              Cloud Link
+                            <span className="text-[9px] font-bold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full border border-emerald-200">
+                              {doc.driveFileId || (doc.externalUrl || '').includes('drive.google.com')
+                                ? 'Google Drive PDF'
+                                : 'Cloud Link'}
                             </span>
                           )}
                         </div>
@@ -828,6 +962,31 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
                 />
               </div>
 
+              {/* Google Drive Storage Status Banner inside Upload Modal */}
+              {driveConfig ? (
+                <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 flex items-center gap-2 text-[11px] font-semibold">
+                  <CloudUpload className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>
+                    <strong>Auto-Upload to Google Drive active:</strong> Selected PDFs move straight into your Drive folder (<em>Course / {uploadCategory === 'syllabus' ? 'Syllabus' : 'Study Materials'}</em>) — 0 PDF bytes stored in Firebase.
+                  </span>
+                </div>
+              ) : (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-center justify-between gap-2 text-[11px]">
+                  <span>
+                    <strong>Tip:</strong> Connect Google Drive to move direct uploads out of Firebase (keeps free tier limitless).
+                  </span>
+                  {canConfigureDrive && (
+                    <button
+                      type="button"
+                      onClick={() => { setShowUploadModal(false); openDriveSetup(); }}
+                      className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded-lg font-bold text-[10px] shrink-0 cursor-pointer"
+                    >
+                      Setup Drive
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Upload Source Toggle */}
               <div className="space-y-2">
                 <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl">
@@ -838,7 +997,8 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
                       uploadMode === 'file' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
                     }`}
                   >
-                    <Upload className="w-3.5 h-3.5" /> Upload PDF File (≤ 5 MB)
+                    <Upload className="w-3.5 h-3.5" />
+                    {driveConfig ? 'Upload to Google Drive (≤ 20 MB)' : 'Upload PDF File (≤ 5 MB)'}
                   </button>
                   <button
                     type="button"
@@ -847,7 +1007,7 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
                       uploadMode === 'link' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600'
                     }`}
                   >
-                    <LinkIcon className="w-3.5 h-3.5" /> External PDF Link
+                    <LinkIcon className="w-3.5 h-3.5" /> Paste Drive Link
                   </button>
                 </div>
 
@@ -865,7 +1025,7 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
                         <FileText className="w-7 h-7 text-rose-600 mx-auto" />
                         <p className="font-extrabold text-slate-900 break-all">{selectedFile.name}</p>
                         <p className="text-[11px] text-emerald-700 font-bold">
-                          Ready to upload • {formatFileSize(selectedFile.size)} (PDF)
+                          Ready to {driveConfig ? 'move to Google Drive' : 'upload'} • {formatFileSize(selectedFile.size)} (PDF)
                         </p>
                       </div>
                     ) : (
@@ -873,7 +1033,7 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
                         <Upload className="w-7 h-7 text-slate-400 mx-auto" />
                         <p className="font-bold text-slate-800">Tap to choose a PDF file (.pdf)</p>
                         <p className="text-[10px] text-slate-500">
-                          Strictly PDF format • Max {formatFileSize(MAX_DIRECT_PDF_BYTES)} direct upload (larger PDFs: use External PDF Link)
+                          Strictly PDF format • Max {formatFileSize(maxPdfBytes)}{driveConfig ? ' — auto-saved to Google Drive' : ' direct upload'}
                         </p>
                       </div>
                     )}
@@ -921,13 +1081,132 @@ export const LMSManager: React.FC<LMSManagerProps> = ({
                 >
                   {isUploading ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" /> Uploading PDF...
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      {uploadMode === 'file' && driveConfig ? 'Uploading to Google Drive...' : 'Uploading PDF...'}
                     </>
                   ) : (
                     <>
-                      <Upload className="w-4 h-4" /> Publish PDF
+                      {uploadMode === 'file' && driveConfig ? <CloudUpload className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
+                      {uploadMode === 'file' && driveConfig ? 'Upload to Drive & Publish' : 'Publish PDF'}
                     </>
                   )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* GOOGLE DRIVE AUTO-UPLOAD SETUP MODAL (Admin & Managers) */}
+      {showDriveSetupModal && canConfigureDrive && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !driveSetupSaving && setShowDriveSetupModal(false)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-2xl w-full p-5 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
+              <div>
+                <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full">
+                  <CloudUpload className="w-3 h-3" /> 100% Free • Saves Firebase Space
+                </span>
+                <h3 className="font-black text-slate-900 text-lg mt-1">
+                  Google Drive Auto-Upload Setup
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Once set up, every PDF uploaded by teaching staff &amp; managers moves directly to your Google Drive folder and saves only the link in Firebase.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowDriveSetupModal(false)}
+                className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-full cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Step-by-step instructions */}
+            <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-2 text-xs text-slate-700">
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-extrabold text-slate-900">One-Time Setup (2 minutes)</p>
+                <button
+                  type="button"
+                  onClick={handleCopyAppsScript}
+                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  {scriptCopied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {scriptCopied ? 'Apps Script Copied!' : 'Copy Apps Script Code'}
+                </button>
+              </div>
+              <ol className="list-decimal pl-5 space-y-1 text-[11px] leading-relaxed">
+                <li>Open <strong>script.google.com</strong> using your institute Google Drive account and click <strong>New Project</strong>.</li>
+                <li>Click <strong>Copy Apps Script Code</strong> above, paste it into the editor, and save.</li>
+                <li>Click <strong>Deploy → New deployment → Web app</strong>. Set <strong>Execute as: Me</strong> and <strong>Who has access: Anyone</strong>.</li>
+                <li>Authorize Drive access, copy the generated <strong>Web app URL</strong> (ends with <code>/exec</code>), and paste it below.</li>
+              </ol>
+            </div>
+
+            <form onSubmit={handleSaveDriveConfig} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Google Apps Script Web App URL *</label>
+                <input
+                  type="url"
+                  required
+                  value={driveUrlInput}
+                  onChange={(e) => setDriveUrlInput(e.target.value)}
+                  placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                  className="w-full px-3 py-2.5 border border-slate-200 rounded-xl outline-hidden focus:ring-2 focus:ring-emerald-500 font-mono text-[11px]"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Target Drive Folder ID (Optional)</label>
+                  <input
+                    type="text"
+                    value={driveFolderInput}
+                    onChange={(e) => setDriveFolderInput(e.target.value)}
+                    placeholder="Auto-creates CSK_InfoSpark_LMS_PDFs"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-hidden focus:ring-2 focus:ring-emerald-500 font-mono text-[11px]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Secret Token (Optional)</label>
+                  <input
+                    type="text"
+                    value={driveSecretInput}
+                    onChange={(e) => setDriveSecretInput(e.target.value)}
+                    placeholder="Matches SECRET_TOKEN in script"
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl outline-hidden focus:ring-2 focus:ring-emerald-500 font-mono text-[11px]"
+                  />
+                </div>
+              </div>
+
+              {driveSetupError && (
+                <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 font-semibold flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                  <span>{driveSetupError}</span>
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowDriveSetupModal(false)}
+                  className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-xl font-bold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={driveSetupSaving}
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-extrabold flex items-center gap-1.5 shadow-md cursor-pointer disabled:opacity-60"
+                >
+                  {driveSetupSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CloudUpload className="w-4 h-4" />}
+                  Save &amp; Sync to All Devices
                 </button>
               </div>
             </form>

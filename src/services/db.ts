@@ -35,6 +35,7 @@ import type {
 } from '../types';
 import { syncDocumentToCloud, replaceDocumentInCloud, fetchCollectionFromCloud, subscribeToCloudCollection, deleteDocumentFromCloud } from './firebase';
 import { savePdfToCache, deleteLmsPdfPayload, stripPdfPayload } from './lmsPdfStorage';
+import { fetchLmsDriveConfigFromCloud, saveLocalLmsDriveConfig, isValidAppsScriptUrl, type LmsDriveConfig } from './googleDriveUpload';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -2414,6 +2415,7 @@ export const dbService = {
         });
         saveToStorage(KEY_LMS_DOCUMENTS, metaOnly);
       }
+      await fetchLmsDriveConfigFromCloud().catch(() => {});
       window.dispatchEvent(new Event('educenter-db-change'));
       return true;
     } catch {
@@ -3198,6 +3200,17 @@ export const dbService = {
       }
     });
 
+    const unsubAppSettings = subscribeToCloudCollection('app_settings', (cloudSettings) => {
+      if (cloudSettings && Array.isArray(cloudSettings)) {
+        const driveCfg = cloudSettings.find(
+          (item: any) => item && item.scriptUrl && isValidAppsScriptUrl(item.scriptUrl)
+        ) as LmsDriveConfig | undefined;
+        if (driveCfg) {
+          saveLocalLmsDriveConfig(driveCfg);
+        }
+      }
+    });
+
     return () => {
       if (unsubUsers) unsubUsers();
       if (unsubStaffAtt) unsubStaffAtt();
@@ -3209,6 +3222,7 @@ export const dbService = {
       if (unsubCourses) unsubCourses();
       if (unsubNotices) unsubNotices();
       if (unsubLmsDocs) unsubLmsDocs();
+      if (unsubAppSettings) unsubAppSettings();
     };
   },
 

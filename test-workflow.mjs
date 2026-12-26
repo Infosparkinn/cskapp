@@ -39,6 +39,12 @@ import {
   getStudentPortalUrls,
   getBrandForLoggedInUser
 } from './src/services/brandPortal.js';
+import {
+  isValidAppsScriptUrl,
+  buildGoogleDriveUrlsFromFileId,
+  GOOGLE_DRIVE_UPLOAD_APPS_SCRIPT,
+  MAX_DRIVE_PDF_BYTES
+} from './src/services/googleDriveUpload.js';
 
 console.log('========================================================');
 console.log('CSK ACADEMY & INFOSPARK ERP - END-TO-END WORKFLOW VERIFIER');
@@ -622,6 +628,37 @@ assert(getBrandForLoggedInUser('admin', 'new_bus_stand') === null, 'Non-student 
 const urls = getStudentPortalUrls();
 assert(urls.csk === 'https://infosparkinn.github.io/cskapp/?portal=student&brand=csk', 'Generates exact CSK student URL');
 assert(urls.infospark === 'https://infosparkinn.github.io/cskapp/?portal=student&brand=infospark', 'Generates exact InfoSpark student URL');
+
+// STAGE 11: GOOGLE DRIVE AUTO-UPLOAD FOR LMS PDFs
+console.log('\n--- STAGE 11: GOOGLE DRIVE AUTO-UPLOAD CONFIG & URLs ---');
+assert(isValidAppsScriptUrl('https://script.google.com/macros/s/AKfycb123456/exec'), 'Accepts valid Apps Script /exec URL');
+assert(!isValidAppsScriptUrl('https://script.google.com/macros/s/AKfycb123456/dev'), 'Rejects /dev Apps Script URL');
+assert(!isValidAppsScriptUrl('https://evil.example.com/macros/s/abc/exec'), 'Rejects non-Google Apps Script host');
+const gdriveUrls = buildGoogleDriveUrlsFromFileId('FILE123');
+assert(gdriveUrls.previewUrl === 'https://drive.google.com/file/d/FILE123/preview', 'Builds Google Drive embed preview URL');
+assert(gdriveUrls.downloadUrl === 'https://drive.google.com/uc?export=download&id=FILE123', 'Builds Google Drive download URL');
+assert(MAX_DRIVE_PDF_BYTES === 20 * 1024 * 1024, 'Google Drive upload limit is 20 MB');
+assert(GOOGLE_DRIVE_UPLOAD_APPS_SCRIPT.includes('function doPost(e)') && GOOGLE_DRIVE_UPLOAD_APPS_SCRIPT.includes('ANYONE_WITH_LINK'), 'Apps Script template includes doPost & sharing setup');
+
+const driveDoc = dbService.addLmsDocument({
+  courseId: crsA.id,
+  courseName: crsA.name,
+  category: 'study_material',
+  title: 'Module 1 Lecture Notes',
+  fileName: 'Module_1.pdf',
+  fileSize: 3_200_000,
+  mimeType: 'application/pdf',
+  storageMode: 'external',
+  externalUrl: gdriveUrls.viewUrl,
+  driveFileId: 'FILE123',
+  uploadedBy: teachingStaff.name,
+  uploadedById: teachingStaff.id,
+  uploadedByRole: 'staff',
+  branchId: teachingStaff.branchId,
+  date: todayStr
+});
+assert(driveDoc.storageMode === 'external' && driveDoc.driveFileId === 'FILE123' && !driveDoc.pdfData, 'Google Drive LMS doc stores 0 PDF bytes in Firebase');
+dbService.deleteLmsDocument(driveDoc.id);
 
 console.log('\n========================================================');
 console.log(`WORKFLOW TEST RESULTS: ${passCount} PASSED, ${failCount} FAILED`);
