@@ -18,6 +18,7 @@ global.window = {
 
 import { dbService, getTodayDate, BRANCHES, formatCallDuration, parseDurationTextToSeconds } from './src/services/db.js';
 import { parseDialerScreenshotText } from './src/services/callLogOcr.js';
+import { noticeMatchesUser, getUnreadNotices, markNoticeRead } from './src/services/noticeNotifications.js';
 
 console.log('========================================================');
 console.log('CSK ACADEMY & INFOSPARK ERP - END-TO-END WORKFLOW VERIFIER');
@@ -406,6 +407,30 @@ const notice = dbService.addNotice({
 assert(notice && notice.id, 'Circular broadcast to all Salem campuses');
 const activeNotices = dbService.getNotices('dadagapatty', 'student');
 assert(activeNotices.some(n => n.id === notice.id), 'Circular accessible to branch students');
+
+// Verify notice push targeting & unread tracking
+const staffUser = dbService.getUserById('usr-stf-anand');
+const adminUser = dbService.getUserById('usr-admin-kalaiselvi');
+const dadagapattyStaffOnly = dbService.addNotice({
+  title: 'Dadagapatty Staff Meeting',
+  content: 'Meeting at 5 PM',
+  priority: 'warning',
+  targetRole: 'staff',
+  branchId: 'dadagapatty',
+  postedBy: 'Kalaiselvi'
+});
+assert(noticeMatchesUser(notice, staffUser), 'All-branch, all-role circular matches every member');
+assert(!noticeMatchesUser(dadagapattyStaffOnly, staffUser), 'Branch-scoped notice does NOT alert other branches');
+assert(noticeMatchesUser(dadagapattyStaffOnly, adminUser), 'Admin always receives all notices');
+assert(
+  getUnreadNotices([notice], staffUser).some(n => n.id === notice.id),
+  'Newly published notice appears as unread for targeted member'
+);
+markNoticeRead(staffUser.id, notice.id);
+assert(
+  !getUnreadNotices([notice], staffUser).some(n => n.id === notice.id),
+  'Marking notice read clears it from member unread count'
+);
 
 console.log('\n========================================================');
 console.log(`WORKFLOW TEST RESULTS: ${passCount} PASSED, ${failCount} FAILED`);

@@ -73,7 +73,7 @@ export const NoticeBoardManager: React.FC<NoticeBoardManagerProps> = ({
       date: getTodayDate()
     });
 
-    showToast(`Published campus notice: "${formTitle}"`);
+    showToast(`Published & pushed notification to ${formTargetRole === 'all' ? 'all members' : `${formTargetRole}s`}: "${formTitle}"`);
     setShowAddModal(false);
     setFormTitle('');
     setFormContent('');
@@ -296,9 +296,9 @@ export const NoticeBoardManager: React.FC<NoticeBoardManagerProps> = ({
                 </button>
                 <button
                   type="submit"
-                  className="py-2.5 px-5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black shadow-md shadow-sky-500/20 active:scale-95 cursor-pointer"
+                  className="py-2.5 px-5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black shadow-md shadow-sky-500/20 active:scale-95 cursor-pointer flex items-center gap-1.5"
                 >
-                  Publish Notice
+                  <Bell className="w-3.5 h-3.5" /> Publish &amp; Send Push Notice
                 </button>
               </div>
             </form>

@@ -2194,6 +2194,10 @@ export const dbService = {
           syncDocumentToCloud('courses', c.id, c);
         }
       }
+      const cloudNotices = await fetchCollectionFromCloud('campus_notices');
+      if (cloudNotices !== null) {
+        saveToStorage(KEY_NOTICES, cloudNotices);
+      }
       window.dispatchEvent(new Event('educenter-db-change'));
       return true;
     } catch {
@@ -2785,11 +2789,20 @@ export const dbService = {
   // ==========================================
   getNotices(branchId?: BranchId | 'all', targetRole?: string): CampusNotice[] {
     let list = loadFromStorage<CampusNotice[]>(KEY_NOTICES, INITIAL_NOTICES);
-    if (branchId && branchId !== 'all') {
-      list = list.filter(n => n.branchId === 'all' || n.branchId === branchId);
-    }
-    if (targetRole && targetRole !== 'all') {
-      list = list.filter(n => n.targetRole === 'all' || n.targetRole === targetRole);
+    // Admins see all notices regardless of branch/target filter
+    if (targetRole !== 'admin') {
+      if (branchId && branchId !== 'all') {
+        list = list.filter(n => n.branchId === 'all' || n.branchId === branchId);
+      }
+      if (targetRole && targetRole !== 'all') {
+        list = list.filter(
+          n =>
+            n.targetRole === 'all' ||
+            n.targetRole === targetRole ||
+            (targetRole === 'branch_manager' && n.targetRole === 'staff') ||
+            (targetRole === 'admission_officer' && n.targetRole === 'staff')
+        );
+      }
     }
     return list.sort((a, b) => b.timestamp - a.timestamp);
   },
@@ -2804,6 +2817,9 @@ export const dbService = {
     list.unshift(newNotice);
     saveToStorage(KEY_NOTICES, list);
     syncDocumentToCloud('campus_notices', newNotice.id, newNotice);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('educenter-new-notice', { detail: { notices: [newNotice], source: 'local' } }));
+    }
     return newNotice;
   },
 
@@ -2813,6 +2829,7 @@ export const dbService = {
     list = list.filter(n => n.id !== id);
     if (list.length !== initialLen) {
       saveToStorage(KEY_NOTICES, list);
+      deleteDocumentFromCloud('campus_notices', id);
       return true;
     }
     return false;
@@ -2886,6 +2903,24 @@ export const dbService = {
       }
     });
 
+    let noticesInitialized = false;
+    const unsubNotices = subscribeToCloudCollection('campus_notices', (cloudNotices) => {
+      if (cloudNotices) {
+        const prevList = loadFromStorage<CampusNotice[]>(KEY_NOTICES, INITIAL_NOTICES);
+        const prevIds = new Set(prevList.map(n => n.id));
+        const incoming = (cloudNotices as CampusNotice[]).sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+        localStorage.setItem(KEY_NOTICES, JSON.stringify(incoming));
+        window.dispatchEvent(new Event('educenter-db-change'));
+
+        // Fire push notification event for any newly published notice
+        const newlyAdded = incoming.filter(n => n && n.id && !prevIds.has(n.id));
+        if (newlyAdded.length > 0 && noticesInitialized) {
+          window.dispatchEvent(new CustomEvent('educenter-new-notice', { detail: { notices: newlyAdded, source: 'cloud' } }));
+        }
+        noticesInitialized = true;
+      }
+    });
+
     return () => {
       if (unsubUsers) unsubUsers();
       if (unsubStaffAtt) unsubStaffAtt();
@@ -2895,6 +2930,7 @@ export const dbService = {
       if (unsubReports) unsubReports();
       if (unsubManagerReports) unsubManagerReports();
       if (unsubCourses) unsubCourses();
+      if (unsubNotices) unsubNotices();
     };
   },
 

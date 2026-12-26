@@ -3,6 +3,7 @@ import { useAuth } from './context/AuthContext';
 import { Navbar } from './components/common/Navbar';
 import { CloudModal } from './components/common/CloudModal';
 import { CSVExportModal } from './components/common/CSVExportModal';
+import { NoticePushListener } from './components/common/NoticePushListener';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { ManagerDashboard } from './components/manager/ManagerDashboard';
@@ -80,6 +81,7 @@ export const App: React.FC = () => {
       />
 
       <CSVExportModal />
+      <NoticePushListener />
     </div>
   );
 };
