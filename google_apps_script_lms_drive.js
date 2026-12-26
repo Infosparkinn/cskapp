@@ -16,11 +16,22 @@
 var ROOT_FOLDER_ID = '';   // Optional: paste your target Google Drive Folder ID
 var SECRET_TOKEN = '';     // Optional: must match the token entered in the app
 
+/**
+ * Run THIS function (not getOrCreateFolder) if you want to test & authorize Drive access in the editor.
+ */
+function testSetup() {
+  var rootFolder = ROOT_FOLDER_ID
+    ? DriveApp.getFolderById(ROOT_FOLDER_ID)
+    : getOrCreateFolder(DriveApp.getRootFolder(), 'CSK_InfoSpark_LMS_PDFs');
+  Logger.log('SUCCESS! Target Drive folder ready: ' + rootFolder.getName() + ' (' + rootFolder.getUrl() + ')');
+}
+
 function getOrCreateFolder(parent, name) {
+  var base = parent || DriveApp.getRootFolder();
   var clean = String(name || 'General').replace(/[\\/:*?"<>|]/g, '-').trim();
-  var iter = parent.getFoldersByName(clean);
+  var iter = base.getFoldersByName(clean);
   if (iter.hasNext()) return iter.next();
-  return parent.createFolder(clean);
+  return base.createFolder(clean);
 }
 
 function jsonResponse(obj) {
