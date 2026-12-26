@@ -20,7 +20,7 @@ import {
   HeartPulse,
   Sun
 } from 'lucide-react';
-import { dbService, getTodayDate, getCurrentTime, BRANCHES } from '../../services/db';
+import { dbService, getTodayDate, getCurrentTime, getAvailableMonths, BRANCHES } from '../../services/db';
 import type { StaffAttendance, StaffPermission, StaffPermissionType, LeaveRequest, LeaveType, BranchId } from '../../types';
 
 interface StaffAttendanceViewProps {
@@ -199,9 +199,10 @@ export const StaffAttendanceView: React.FC<StaffAttendanceViewProps> = ({
                 onChange={(e) => setSelectedMonth(e.target.value)}
                 className="bg-transparent text-white font-bold outline-hidden cursor-pointer"
               >
-                <option value={currentMonth} className="text-slate-900">Current Month ({currentMonth})</option>
-                <option value="2026-10" className="text-slate-900">October 2026 (2026-10)</option>
                 <option value="all" className="text-slate-900">All Months (Overall)</option>
+                {getAvailableMonths().map(m => (
+                  <option key={m.value} value={m.value} className="text-slate-900">{m.label}</option>
+                ))}
               </select>
             </div>
 

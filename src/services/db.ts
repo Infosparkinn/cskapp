@@ -44,6 +44,82 @@ export function getTodayDate(): string {
   return `${year}-${month}-${day}`;
 }
 
+export function getAvailableMonths(): { value: string; label: string }[] {
+  const monthNames = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+  const monthSet = new Set<string>();
+  const now = new Date();
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    monthSet.add(val);
+  }
+  const addFromDates = (dates: (string | undefined)[]) => {
+    dates.forEach(dt => {
+      if (dt && /^\d{4}-\d{2}/.test(dt)) monthSet.add(dt.slice(0, 7));
+    });
+  };
+  try {
+    const reps = JSON.parse(localStorage.getItem(KEY_WORK_REPORTS) || '[]');
+    const mgrReps = JSON.parse(localStorage.getItem(KEY_MANAGER_REPORTS) || '[]');
+    const att = JSON.parse(localStorage.getItem(KEY_STAFF_ATTENDANCE) || '[]');
+    const sAtt = JSON.parse(localStorage.getItem(KEY_STUDENT_ATTENDANCE) || '[]');
+    const lvs = JSON.parse(localStorage.getItem(KEY_LEAVE_REQUESTS) || '[]');
+    const prms = JSON.parse(localStorage.getItem(KEY_STAFF_PERMISSIONS) || '[]');
+    addFromDates([
+      ...(Array.isArray(reps) ? reps.map((x: any) => x.date) : []),
+      ...(Array.isArray(mgrReps) ? mgrReps.map((x: any) => x.date) : []),
+      ...(Array.isArray(att) ? att.map((x: any) => x.date) : []),
+      ...(Array.isArray(sAtt) ? sAtt.map((x: any) => x.date) : []),
+      ...(Array.isArray(lvs) ? lvs.map((x: any) => x.startDate) : []),
+      ...(Array.isArray(prms) ? prms.map((x: any) => x.date) : [])
+    ]);
+  } catch {}
+
+  return Array.from(monthSet)
+    .sort((a, b) => b.localeCompare(a))
+    .map(value => {
+      const [y, m] = value.split('-');
+      const idx = Math.max(0, Math.min(11, parseInt(m, 10) - 1));
+      return { value, label: `${monthNames[idx]} ${y}` };
+    });
+}
+
+export interface BestEmployeeRow {
+  staffId: string;
+  staffName: string;
+  staffCode: string;
+  roleLabel: string;
+  branchId?: BranchId;
+  branchLocation: string;
+  reportsCount: number;
+  totalCalls: number;
+  totalEnquiries: number;
+  totalAdmissions: number;
+  totalFollowUps: number;
+  totalDurationSeconds: number;
+  conversionRate: string;
+  score: number;
+  rank: number;
+}
+
+export interface BestEmployeeRankingResult {
+  ranking: BestEmployeeRow[];
+  bestOverall: BestEmployeeRow | null;
+  topCalls: BestEmployeeRow | null;
+  topEnquiries: BestEmployeeRow | null;
+  topAdmissions: BestEmployeeRow | null;
+}
+
+function matchesDateRange(dateStr: string | undefined, startDate?: string, endDate?: string): boolean {
+  if (!dateStr) return !startDate && !endDate;
+  if (startDate && dateStr < startDate) return false;
+  if (endDate && dateStr > endDate) return false;
+  return true;
+}
+
 export function getCurrentTime(): string {
   return new Date().toLocaleTimeString('en-US', {
     hour: '2-digit',
@@ -1260,7 +1336,7 @@ export const dbService = {
   },
 
   // STAFF ATTENDANCE (auto-purges selfies older than 12 hours on read)
-  getStaffAttendance(date?: string, branchId?: BranchId | 'all', month?: string): StaffAttendance[] {
+  getStaffAttendance(date?: string, branchId?: BranchId | 'all', month?: string, startDate?: string, endDate?: string): StaffAttendance[] {
     const rawList = loadFromStorage<StaffAttendance[]>(KEY_STAFF_ATTENDANCE, INITIAL_STAFF_ATTENDANCE);
     const { list: purgedList, changedIds } = purgeExpiredSelfiesInList(rawList);
     if (changedIds.length > 0) {
@@ -1276,6 +1352,9 @@ export const dbService = {
     }
     if (month && month !== 'all') {
       list = list.filter(a => a.date.startsWith(month));
+    }
+    if (startDate || endDate) {
+      list = list.filter(a => matchesDateRange(a.date, startDate, endDate));
     }
     if (branchId && branchId !== 'all') {
       list = list.filter(a => {
@@ -1466,7 +1545,7 @@ export const dbService = {
   },
 
   // STAFF & MANAGER PERMISSIONS
-  getStaffPermissions(staffId?: string, month?: string, branchId?: BranchId | 'all', role?: EmployeeRole | 'managers_all' | 'all'): StaffPermission[] {
+  getStaffPermissions(staffId?: string, month?: string, branchId?: BranchId | 'all', role?: EmployeeRole | 'managers_all' | 'all', startDate?: string, endDate?: string): StaffPermission[] {
     let list = loadFromStorage<StaffPermission[]>(KEY_STAFF_PERMISSIONS, INITIAL_STAFF_PERMISSIONS);
     let dirty = false;
     list = list.map(p => {
@@ -1485,6 +1564,9 @@ export const dbService = {
     }
     if (month && month !== 'all') {
       list = list.filter(p => p.date.startsWith(month));
+    }
+    if (startDate || endDate) {
+      list = list.filter(p => matchesDateRange(p.date, startDate, endDate));
     }
     if (branchId && branchId !== 'all') {
       list = list.filter(p => {
@@ -1554,7 +1636,7 @@ export const dbService = {
   },
 
   // STAFF, BRANCH MANAGER & MANAGER LEAVES
-  getLeaves(userId?: string, branchId?: BranchId | 'all', month?: string, role?: EmployeeRole | 'managers_all' | 'all'): LeaveRequest[] {
+  getLeaves(userId?: string, branchId?: BranchId | 'all', month?: string, role?: EmployeeRole | 'managers_all' | 'all', startDate?: string, endDate?: string): LeaveRequest[] {
     let list = loadFromStorage<LeaveRequest[]>(KEY_LEAVE_REQUESTS, INITIAL_LEAVE_REQUESTS);
     let dirty = false;
     list = list.map(l => {
@@ -1573,6 +1655,13 @@ export const dbService = {
     }
     if (month && month !== 'all') {
       list = list.filter(l => l.startDate.startsWith(month) || l.endDate.startsWith(month));
+    }
+    if (startDate || endDate) {
+      list = list.filter(l => {
+        if (startDate && l.endDate < startDate) return false;
+        if (endDate && l.startDate > endDate) return false;
+        return true;
+      });
     }
     if (branchId && branchId !== 'all') {
       list = list.filter(l => {
@@ -1629,13 +1718,16 @@ export const dbService = {
   },
 
   // DAILY WORK REPORTS (Staff)
-  getWorkReports(date?: string, staffId?: string, branchId?: BranchId | 'all', month?: string): DailyWorkReport[] {
+  getWorkReports(date?: string, staffId?: string, branchId?: BranchId | 'all', month?: string, startDate?: string, endDate?: string): DailyWorkReport[] {
     let list = loadFromStorage<DailyWorkReport[]>(KEY_WORK_REPORTS, INITIAL_WORK_REPORTS);
     if (date) {
       list = list.filter(r => r.date === date);
     }
     if (month && month !== 'all') {
       list = list.filter(r => r.date.startsWith(month));
+    }
+    if (startDate || endDate) {
+      list = list.filter(r => matchesDateRange(r.date, startDate, endDate));
     }
     if (staffId && staffId !== 'all') {
       list = list.filter(r => r.staffId === staffId);
@@ -1802,7 +1894,9 @@ export const dbService = {
   getTelecallerCallSummary(
     branchId?: BranchId | 'all',
     date?: string,
-    month?: string
+    month?: string,
+    startDate?: string,
+    endDate?: string
   ): TelecallerCallSummaryResult {
     const telecallers = this.getTelecallerList(branchId);
     const telecallerIds = new Set(telecallers.map(t => t.id));
@@ -1810,7 +1904,9 @@ export const dbService = {
       date || undefined,
       undefined,
       branchId,
-      month && month !== 'all' ? month : undefined
+      month && month !== 'all' ? month : undefined,
+      startDate,
+      endDate
     ).filter(r => r.telecalling && (telecallerIds.has(r.staffId) || r.reportType === 'telecalling' || r.reportType === 'both'));
 
     const rowMap = new Map<string, TelecallerCallSummaryRow>();
@@ -1932,14 +2028,117 @@ export const dbService = {
     };
   },
 
+  // Best Employee Ranking based on Total Calls, Total Enquiries, and Admissions Provided
+  // Score formula: (Admissions × 10) + (Enquiries × 3) + (Calls × 0.1)
+  getBestEmployeeRanking(
+    branchId?: BranchId | 'all',
+    month?: string,
+    startDate?: string,
+    endDate?: string
+  ): BestEmployeeRankingResult {
+    const reports = this.getWorkReports(
+      undefined,
+      undefined,
+      branchId,
+      month && month !== 'all' ? month : undefined,
+      startDate,
+      endDate
+    ).filter(r => Boolean(r.telecalling));
+
+    const map = new Map<string, Omit<BestEmployeeRow, 'rank' | 'score' | 'conversionRate'>>();
+
+    // Include telecallers in scope even with 0 reports so Admin sees full comparison
+    this.getTelecallerList(branchId).forEach(u => {
+      const br = BRANCHES.find(b => b.id === u.branchId);
+      map.set(u.id, {
+        staffId: u.id,
+        staffName: u.name,
+        staffCode: u.staffId || u.managerId || u.id,
+        roleLabel: u.role === 'branch_manager' ? `${u.designation || 'Branch Manager'}` : (u.designation || getRoleLabel(u.role)),
+        branchId: u.branchId,
+        branchLocation: br?.location || 'Salem',
+        reportsCount: 0,
+        totalCalls: 0,
+        totalEnquiries: 0,
+        totalAdmissions: 0,
+        totalFollowUps: 0,
+        totalDurationSeconds: 0
+      });
+    });
+
+    reports.forEach(r => {
+      const tc = r.telecalling!;
+      let entry = map.get(r.staffId);
+      if (!entry) {
+        const u = this.getUserById(r.staffId);
+        const br = BRANCHES.find(b => b.id === (r.branchId || u?.branchId));
+        entry = {
+          staffId: r.staffId,
+          staffName: r.staffName,
+          staffCode: u?.staffId || u?.managerId || r.staffId,
+          roleLabel: u ? (u.designation || getRoleLabel(u.role)) : 'Staff',
+          branchId: r.branchId || u?.branchId,
+          branchLocation: br?.location || 'Salem',
+          reportsCount: 0,
+          totalCalls: 0,
+          totalEnquiries: 0,
+          totalAdmissions: 0,
+          totalFollowUps: 0,
+          totalDurationSeconds: 0
+        };
+        map.set(r.staffId, entry);
+      }
+      const effCalls = tc.verifiedCalls !== undefined ? tc.verifiedCalls : (tc.todayCalls || 0);
+      const effDur = tc.verifiedDurationSeconds !== undefined ? tc.verifiedDurationSeconds : (tc.totalCallDurationSeconds || 0);
+      entry.reportsCount += 1;
+      entry.totalCalls += effCalls;
+      entry.totalEnquiries += tc.todayEnquiry || 0;
+      entry.totalAdmissions += tc.todayAdmission || 0;
+      entry.totalFollowUps += tc.todayFollowUp || 0;
+      entry.totalDurationSeconds += effDur;
+    });
+
+    const scored = Array.from(map.values())
+      .map(row => {
+        const score = Number(((row.totalAdmissions * 10) + (row.totalEnquiries * 3) + (row.totalCalls * 0.1)).toFixed(1));
+        const conversionRate = row.totalEnquiries > 0 ? ((row.totalAdmissions / row.totalEnquiries) * 100).toFixed(1) : '0.0';
+        return { ...row, score, conversionRate, rank: 0 };
+      })
+      .sort((a, b) =>
+        (b.score - a.score) ||
+        (b.totalAdmissions - a.totalAdmissions) ||
+        (b.totalEnquiries - a.totalEnquiries) ||
+        (b.totalCalls - a.totalCalls)
+      )
+      .map((row, idx) => ({ ...row, rank: idx + 1 }));
+
+    const active = scored.filter(r => r.totalCalls > 0 || r.totalEnquiries > 0 || r.totalAdmissions > 0);
+    const topBy = (fn: (r: BestEmployeeRow) => number): BestEmployeeRow | null => {
+      if (active.length === 0) return null;
+      const sorted = [...active].sort((a, b) => fn(b) - fn(a));
+      return fn(sorted[0]) > 0 ? sorted[0] : null;
+    };
+
+    return {
+      ranking: scored,
+      bestOverall: active.length > 0 ? active[0] : null,
+      topCalls: topBy(r => r.totalCalls),
+      topEnquiries: topBy(r => r.totalEnquiries),
+      topAdmissions: topBy(r => r.totalAdmissions)
+    };
+  },
+
   // MANAGER DAILY WORK REPORTS
-  getManagerDailyReports(date?: string, managerId?: string, branchId?: BranchId | 'all', month?: string): ManagerDailyReport[] {
+  getManagerDailyReports(date?: string, managerId?: string, branchId?: BranchId | 'all', month?: string, startDate?: string, endDate?: string): ManagerDailyReport[] {
     let list = loadFromStorage<ManagerDailyReport[]>(KEY_MANAGER_REPORTS, INITIAL_MANAGER_REPORTS);
     if (date) {
       list = list.filter(r => r.date === date);
     }
     if (month && month !== 'all') {
       list = list.filter(r => r.date.startsWith(month));
+    }
+    if (startDate || endDate) {
+      list = list.filter(r => matchesDateRange(r.date, startDate, endDate));
     }
     if (managerId && managerId !== 'all') {
       list = list.filter(r => r.managerId === managerId);
@@ -1982,7 +2181,7 @@ export const dbService = {
   },
 
   // STUDENT ATTENDANCE
-  getStudentAttendance(studentId?: string, date?: string, branchId?: BranchId | 'all', month?: string): StudentAttendance[] {
+  getStudentAttendance(studentId?: string, date?: string, branchId?: BranchId | 'all', month?: string, startDate?: string, endDate?: string): StudentAttendance[] {
     let list = loadFromStorage<StudentAttendance[]>(KEY_STUDENT_ATTENDANCE, INITIAL_STUDENT_ATTENDANCE);
     if (studentId) {
       list = list.filter(a => a.studentId === studentId);
@@ -1992,6 +2191,9 @@ export const dbService = {
     }
     if (month && month !== 'all') {
       list = list.filter(a => a.date.startsWith(month));
+    }
+    if (startDate || endDate) {
+      list = list.filter(a => matchesDateRange(a.date, startDate, endDate));
     }
     if (branchId && branchId !== 'all') {
       list = list.filter(a => a.branchId === branchId);

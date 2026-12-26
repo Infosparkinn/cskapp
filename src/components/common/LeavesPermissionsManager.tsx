@@ -20,7 +20,7 @@ import {
   Sparkles,
   CheckCheck
 } from 'lucide-react';
-import { dbService, getTodayDate, BRANCHES, downloadCSV, getRoleLabel } from '../../services/db';
+import { dbService, getTodayDate, BRANCHES, downloadCSV, getRoleLabel, getAvailableMonths } from '../../services/db';
 import type { BranchId, EmployeeRole, LeaveRequest, LeaveType, StaffPermission, StaffPermissionType } from '../../types';
 
 interface LeavesPermissionsManagerProps {
@@ -28,17 +28,38 @@ interface LeavesPermissionsManagerProps {
   managerBranchId?: BranchId;
   currentUserId?: string;
   currentUserName?: string;
+  initialMonth?: string;
+  startDate?: string;
+  endDate?: string;
 }
 
 export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> = ({
   viewerRole,
   managerBranchId,
   currentUserId,
-  currentUserName
+  currentUserName,
+  initialMonth,
+  startDate: propStartDate,
+  endDate: propEndDate
 }) => {
   const isAnyManager = viewerRole === 'manager' || viewerRole === 'branch_manager';
   const currentMonth = getTodayDate().substring(0, 7);
-  const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
+  const availableMonths = getAvailableMonths();
+  const [selectedMonth, setSelectedMonth] = useState<string>(initialMonth || currentMonth);
+  const [fromDate, setFromDate] = useState<string>(propStartDate || '');
+  const [toDate, setToDate] = useState<string>(propEndDate || '');
+
+  useEffect(() => {
+    if (initialMonth !== undefined) setSelectedMonth(initialMonth);
+  }, [initialMonth]);
+
+  useEffect(() => {
+    if (propStartDate !== undefined) setFromDate(propStartDate);
+  }, [propStartDate]);
+
+  useEffect(() => {
+    if (propEndDate !== undefined) setToDate(propEndDate);
+  }, [propEndDate]);
   const [selectedBranch, setSelectedBranch] = useState<BranchId | 'all'>(
     viewerRole === 'branch_manager' && managerBranchId ? managerBranchId : 'all'
   );
@@ -91,8 +112,9 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
         ? viewerRole
         : selectedRole;
 
-    let leaves = dbService.getLeaves(filterUserId, filterBranch, selectedMonth !== 'all' ? selectedMonth : undefined, filterRole);
-    let perms = dbService.getStaffPermissions(filterUserId, selectedMonth !== 'all' ? selectedMonth : undefined, filterBranch, filterRole);
+    const effectiveMonth = (fromDate || toDate) ? undefined : (selectedMonth !== 'all' ? selectedMonth : undefined);
+    let leaves = dbService.getLeaves(filterUserId, filterBranch, effectiveMonth, filterRole, fromDate || undefined, toDate || undefined);
+    let perms = dbService.getStaffPermissions(filterUserId, effectiveMonth, filterBranch, filterRole, fromDate || undefined, toDate || undefined);
 
     if (viewerRole === 'manager' && managerViewMode === 'staff_requests') {
       // General Manager approves Branch Managers & Staff across branches
@@ -111,13 +133,13 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
 
   useEffect(() => {
     loadData();
-  }, [selectedMonth, selectedBranch, selectedRole, selectedStatus, managerViewMode]);
+  }, [selectedMonth, fromDate, toDate, selectedBranch, selectedRole, selectedStatus, managerViewMode]);
 
   useEffect(() => {
     const handleDbChange = () => loadData();
     window.addEventListener('educenter-db-change', handleDbChange);
     return () => window.removeEventListener('educenter-db-change', handleDbChange);
-  }, [selectedMonth, selectedBranch, selectedRole, selectedStatus, managerViewMode]);
+  }, [selectedMonth, fromDate, toDate, selectedBranch, selectedRole, selectedStatus, managerViewMode]);
 
   // List of all managers, branch managers, and staff for dropdowns
   const allUsers = dbService.getUsers().filter(u => u.role === 'staff' || u.role === 'branch_manager' || u.role === 'manager');
@@ -542,13 +564,47 @@ export const LeavesPermissionsManager: React.FC<LeavesPermissionsManagerProps> =
             <Calendar className="w-3.5 h-3.5 text-slate-400" />
             <select
               value={selectedMonth}
-              onChange={(e) => setSelectedMonth(e.target.value)}
+              onChange={(e) => {
+                setSelectedMonth(e.target.value);
+                setFromDate('');
+                setToDate('');
+              }}
               className="bg-transparent font-bold text-slate-800 outline-hidden cursor-pointer"
             >
-              <option value={currentMonth}>Current Month ({currentMonth})</option>
-              <option value="2026-10">October 2026</option>
               <option value="all">All Months</option>
+              {availableMonths.map(m => (
+                <option key={m.value} value={m.value}>
+                  {m.label}{m.value === currentMonth ? ' (Current)' : ''}
+                </option>
+              ))}
             </select>
+          </div>
+
+          {/* From Date -> To Date range filter */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200">
+            <span className="text-[10px] font-bold text-slate-500">From:</span>
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className="bg-transparent font-semibold text-slate-800 outline-hidden text-[11px]"
+            />
+            <span className="text-[10px] font-bold text-slate-500">To:</span>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className="bg-transparent font-semibold text-slate-800 outline-hidden text-[11px]"
+            />
+            {(fromDate || toDate) && (
+              <button
+                type="button"
+                onClick={() => { setFromDate(''); setToDate(''); }}
+                className="text-[10px] font-bold text-rose-600 hover:underline cursor-pointer"
+              >
+                Clear
+              </button>
+            )}
           </div>
 
           {/* Status filter */}

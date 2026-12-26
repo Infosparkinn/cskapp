@@ -34,6 +34,8 @@ interface TelecallerCallSummaryPanelProps {
   branchId?: BranchId | 'all';
   selectedDate?: string;
   selectedMonth?: string;
+  startDate?: string;
+  endDate?: string;
   viewerRole: 'admin' | 'admission_officer';
   title?: string;
   compact?: boolean;
@@ -43,16 +45,18 @@ export const TelecallerCallSummaryPanel: React.FC<TelecallerCallSummaryPanelProp
   branchId = 'all',
   selectedDate,
   selectedMonth = 'all',
+  startDate,
+  endDate,
   viewerRole,
   title = 'Telecaller Call Count & Duration Summary',
   compact = false
 }) => {
   const [activeVerifyReport, setActiveVerifyReport] = useState<DailyWorkReport | null>(null);
   const [eodStatus, setEodStatus] = useState<EodScanStatusEvent | null>(null);
-  const effectiveMonth = selectedMonth !== 'all' ? selectedMonth : undefined;
-  const summary = dbService.getTelecallerCallSummary(branchId, selectedDate || undefined, effectiveMonth);
+  const effectiveMonth = startDate || endDate ? undefined : (selectedMonth !== 'all' ? selectedMonth : undefined);
+  const summary = dbService.getTelecallerCallSummary(branchId, selectedDate || undefined, effectiveMonth, startDate || undefined, endDate || undefined);
   const { rows, grandTotals } = summary;
-  const matchingReports = dbService.getWorkReports(selectedDate || undefined, undefined, branchId, effectiveMonth);
+  const matchingReports = dbService.getWorkReports(selectedDate || undefined, undefined, branchId, effectiveMonth, startDate || undefined, endDate || undefined);
   const pendingEodReportsCount = matchingReports.filter(rep => (rep.telecalling?.callScreenshots?.length || 0) > 0).length;
 
   React.useEffect(() => {
@@ -138,9 +142,11 @@ export const TelecallerCallSummaryPanel: React.FC<TelecallerCallSummaryPanelProp
 
   const periodLabel = selectedDate
     ? selectedDate
-    : effectiveMonth
-      ? effectiveMonth
-      : 'All Dates';
+    : (startDate || endDate)
+      ? `${startDate || 'Start'} → ${endDate || 'Today'}`
+      : effectiveMonth
+        ? effectiveMonth
+        : 'All Dates';
 
   return (
     <div className="bg-white rounded-3xl p-4 sm:p-5 border border-indigo-100 shadow-xs space-y-4">

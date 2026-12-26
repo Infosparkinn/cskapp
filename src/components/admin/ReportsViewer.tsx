@@ -22,15 +22,24 @@ import {
   X,
   ScanLine
 } from 'lucide-react';
-import { dbService, getTodayDate, BRANCHES, downloadCSV, formatCallDuration } from '../../services/db';
+import { dbService, getTodayDate, getAvailableMonths, BRANCHES, downloadCSV, formatCallDuration } from '../../services/db';
 import { useAuth } from '../../context/AuthContext';
 import type { DailyWorkReport, StudentAttendance, ManagerDailyReport, BranchId, StaffAttendance } from '../../types';
 import { LeavesPermissionsManager } from '../common/LeavesPermissionsManager';
 import { TelecallerCallSummaryPanel, CallDurationVerifyModal } from '../common/TelecallerCallSummaryPanel';
+import { BestEmployeeSpotlight } from './BestEmployeeSpotlight';
 
-export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initialMonth?: string; viewerRole?: 'admin' | 'manager' | 'branch_manager' | 'admission_officer' }> = ({ 
+export const ReportsViewer: React.FC<{
+  initialBranch?: BranchId | 'all';
+  initialMonth?: string;
+  initialStartDate?: string;
+  initialEndDate?: string;
+  viewerRole?: 'admin' | 'manager' | 'branch_manager' | 'admission_officer';
+}> = ({
   initialBranch = 'all',
   initialMonth = 'all',
+  initialStartDate = '',
+  initialEndDate = '',
   viewerRole
 }) => {
   const { role: authRole, currentUser } = useAuth();
@@ -39,6 +48,8 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
   const canViewCallScreenshots = effectiveRole === 'admin' || effectiveRole === 'admission_officer';
   const [selectedDate, setSelectedDate] = useState<string>('');
   const [selectedMonth, setSelectedMonth] = useState<string>(initialMonth);
+  const [startDate, setStartDate] = useState<string>(initialStartDate);
+  const [endDate, setEndDate] = useState<string>(initialEndDate);
   const [selectedBranch, setSelectedBranch] = useState<BranchId | 'all'>(initialBranch);
   const [selectedStaffId, setSelectedStaffId] = useState<string>('all');
   const [reportSection, setReportSection] = useState<'work_reports' | 'manager_reports' | 'staff_attendance' | 'student_attendance' | 'leaves_permissions'>('work_reports');
@@ -86,6 +97,14 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
     if (initialMonth) setSelectedMonth(initialMonth);
   }, [initialMonth]);
 
+  useEffect(() => {
+    setStartDate(initialStartDate || '');
+  }, [initialStartDate]);
+
+  useEffect(() => {
+    setEndDate(initialEndDate || '');
+  }, [initialEndDate]);
+
   // Live listener for new reports and attendance
   useEffect(() => {
     const handleDbChange = () => setDbVersion(v => v + 1);
@@ -93,41 +112,99 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
     return () => window.removeEventListener('educenter-db-change', handleDbChange);
   }, []);
 
+  const availableMonths = getAvailableMonths();
+  const hasDateRange = Boolean(startDate || endDate);
+  const effectiveMonth = hasDateRange ? undefined : (selectedMonth !== 'all' ? selectedMonth : undefined);
+  const effectiveStartDate = startDate || undefined;
+  const effectiveEndDate = endDate || undefined;
+  const periodLabel = hasDateRange
+    ? `${startDate || 'Start'} → ${endDate || 'Today'}`
+    : selectedDate
+      ? selectedDate
+      : selectedMonth !== 'all'
+        ? selectedMonth
+        : 'All Dates';
+  const periodSlug = (hasDateRange
+    ? `${startDate || 'start'}_to_${endDate || 'today'}`
+    : selectedDate || (selectedMonth !== 'all' ? selectedMonth : 'all')
+  ).replace(/[^a-zA-Z0-9_-]/g, '_');
+
+  const applyPresetRange = (preset: 'all' | 'this_month' | 'last_7' | 'today') => {
+    const today = getTodayDate();
+    if (preset === 'all') {
+      setSelectedMonth('all');
+      setSelectedDate('');
+      setStartDate('');
+      setEndDate('');
+    } else if (preset === 'this_month') {
+      setSelectedMonth(today.slice(0, 7));
+      setSelectedDate('');
+      setStartDate('');
+      setEndDate('');
+    } else if (preset === 'today') {
+      setSelectedMonth('all');
+      setSelectedDate('');
+      setStartDate(today);
+      setEndDate(today);
+    } else if (preset === 'last_7') {
+      const d = new Date(`${today}T00:00:00`);
+      d.setDate(d.getDate() - 6);
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const from = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      setSelectedMonth('all');
+      setSelectedDate('');
+      setStartDate(from);
+      setEndDate(today);
+    }
+  };
+
   const staffList = dbService.getStaffList(selectedBranch);
   const workReports = dbService.getWorkReports(
     selectedDate ? selectedDate : undefined,
     selectedStaffId !== 'all' ? selectedStaffId : undefined,
     selectedBranch,
-    selectedMonth !== 'all' ? selectedMonth : undefined
+    effectiveMonth,
+    effectiveStartDate,
+    effectiveEndDate
   );
   const managerReports = dbService.getManagerDailyReports(
     selectedDate ? selectedDate : undefined,
     undefined,
     selectedBranch,
-    selectedMonth !== 'all' ? selectedMonth : undefined
+    effectiveMonth,
+    effectiveStartDate,
+    effectiveEndDate
   );
   const staffAttendance = dbService.getStaffAttendance(
     selectedDate ? selectedDate : undefined,
     selectedBranch,
-    selectedMonth !== 'all' ? selectedMonth : undefined
+    effectiveMonth,
+    effectiveStartDate,
+    effectiveEndDate
   );
   const studentAttendance = dbService.getStudentAttendance(
     undefined,
     selectedDate ? selectedDate : undefined,
     selectedBranch,
-    selectedMonth !== 'all' ? selectedMonth : undefined
+    effectiveMonth,
+    effectiveStartDate,
+    effectiveEndDate
   );
   const allLeaves = dbService.getLeaves(
     undefined,
     selectedBranch as BranchId | 'all',
-    selectedMonth !== 'all' ? selectedMonth : undefined,
-    'all'
+    effectiveMonth,
+    'all',
+    effectiveStartDate,
+    effectiveEndDate
   );
   const allPermissions = dbService.getStaffPermissions(
     undefined,
-    selectedMonth !== 'all' ? selectedMonth : undefined,
+    effectiveMonth,
     selectedBranch as BranchId | 'all',
-    'all'
+    'all',
+    effectiveStartDate,
+    effectiveEndDate
   );
 
   // Totals for selected date & branch
@@ -185,7 +262,7 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
     });
 
     downloadCSV(
-      `csk-staff-reports-${selectedBranch}-${selectedMonth || selectedDate || 'all'}.csv`,
+      `csk-staff-reports-${selectedBranch}-${periodSlug}.csv`,
       headers,
       rows
     );
@@ -212,7 +289,7 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
     });
 
     downloadCSV(
-      `csk-manager-reports-${selectedBranch}-${selectedMonth || selectedDate || 'all'}.csv`,
+      `csk-manager-reports-${selectedBranch}-${periodSlug}.csv`,
       headers,
       rows
     );
@@ -345,7 +422,7 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
     const rows = [...punchedRows, ...leaveRows];
 
     downloadCSV(
-      `csk-staff-and-manager-attendance-${selectedBranch}-${selectedMonth || selectedDate || 'all'}.csv`,
+      `csk-staff-and-manager-attendance-${selectedBranch}-${periodSlug}.csv`,
       headers,
       rows
     );
@@ -370,7 +447,7 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
     });
 
     downloadCSV(
-      `csk-student-attendance-${selectedBranch}-${selectedDate || 'all'}.csv`,
+      `csk-student-attendance-${selectedBranch}-${periodSlug}.csv`,
       headers,
       rows
     );
@@ -463,36 +540,107 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
             <Calendar className="w-3.5 h-3.5 text-amber-600" />
             <span className="text-slate-500 font-medium">Month:</span>
             <select
-              value={selectedMonth}
-              onChange={e => setSelectedMonth(e.target.value)}
+              value={hasDateRange ? 'all' : selectedMonth}
+              onChange={e => {
+                setSelectedMonth(e.target.value);
+                setStartDate('');
+                setEndDate('');
+                setSelectedDate('');
+              }}
               className="bg-transparent outline-hidden font-bold text-slate-800"
             >
               <option value="all">All Months</option>
-              <option value="2026-11">November 2026</option>
-              <option value="2026-10">October 2026</option>
-              <option value="2026-09">September 2026</option>
-              <option value="2026-08">August 2026</option>
+              {availableMonths.map(m => (
+                <option key={m.value} value={m.value}>{m.label}</option>
+              ))}
             </select>
           </div>
 
-          {/* Date Picker */}
-          <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 px-2.5 py-1.5 rounded-xl text-xs">
-            <Clock className="w-3.5 h-3.5 text-slate-400" />
+          {/* From Date → To Date Range Filter */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-blue-50/70 border border-blue-200 px-2.5 py-1.5 rounded-xl text-xs">
+            <Filter className="w-3.5 h-3.5 text-blue-600" />
+            <span className="text-blue-800 font-bold">From:</span>
             <input
               type="date"
-              value={selectedDate}
-              onChange={e => setSelectedDate(e.target.value)}
-              className="bg-transparent outline-hidden text-slate-800 font-semibold"
+              value={startDate}
+              onChange={e => {
+                setStartDate(e.target.value);
+                setSelectedDate('');
+              }}
+              max={endDate || undefined}
+              className="bg-white border border-blue-200 rounded-lg px-1.5 py-0.5 outline-hidden text-slate-800 font-semibold text-[11px]"
+              aria-label="From date"
             />
-            {selectedDate && (
-              <button 
-                onClick={() => setSelectedDate('')}
-                className="text-[10px] text-slate-400 hover:text-slate-700 font-bold ml-1"
-                title="Clear date filter"
+            <span className="text-blue-800 font-bold">To:</span>
+            <input
+              type="date"
+              value={endDate}
+              onChange={e => {
+                setEndDate(e.target.value);
+                setSelectedDate('');
+              }}
+              min={startDate || undefined}
+              className="bg-white border border-blue-200 rounded-lg px-1.5 py-0.5 outline-hidden text-slate-800 font-semibold text-[11px]"
+              aria-label="To date"
+            />
+            {(startDate || endDate || selectedDate) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStartDate('');
+                  setEndDate('');
+                  setSelectedDate('');
+                }}
+                className="text-[10px] text-rose-600 hover:text-rose-800 font-extrabold ml-0.5 cursor-pointer"
+                title="Clear date range filter"
               >
                 Clear
               </button>
             )}
+          </div>
+
+          {/* Quick Range Presets */}
+          <div className="flex items-center gap-1 bg-slate-100 p-0.5 rounded-xl text-[10px] font-bold">
+            <button
+              type="button"
+              onClick={() => applyPresetRange('all')}
+              className={`px-2 py-1 rounded-lg cursor-pointer transition-all ${
+                !hasDateRange && !selectedDate && selectedMonth === 'all'
+                  ? 'bg-white text-slate-900 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPresetRange('this_month')}
+              className={`px-2 py-1 rounded-lg cursor-pointer transition-all ${
+                !hasDateRange && !selectedDate && selectedMonth === getTodayDate().slice(0, 7)
+                  ? 'bg-white text-blue-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              This Month
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPresetRange('last_7')}
+              className="px-2 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer"
+            >
+              Last 7d
+            </button>
+            <button
+              type="button"
+              onClick={() => applyPresetRange('today')}
+              className={`px-2 py-1 rounded-lg cursor-pointer transition-all ${
+                startDate === getTodayDate() && endDate === getTodayDate()
+                  ? 'bg-white text-emerald-700 shadow-2xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Today
+            </button>
           </div>
 
           {/* Staff filter */}
@@ -581,16 +729,36 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
 
       {/* Main List Table */}
       {reportSection === 'leaves_permissions' ? (
-        <LeavesPermissionsManager viewerRole="admin" />
+        <LeavesPermissionsManager
+          viewerRole={
+            effectiveRole === 'manager' || effectiveRole === 'branch_manager'
+              ? effectiveRole
+              : 'admin'
+          }
+          initialMonth={selectedMonth}
+          startDate={startDate}
+          endDate={endDate}
+        />
       ) : (
       <div className="bg-white rounded-3xl p-5 border border-slate-100 shadow-xs space-y-4">
         {reportSection === 'work_reports' ? (
           <div className="space-y-4">
+            {isAdminViewer && (
+              <BestEmployeeSpotlight
+                branchId={selectedBranch}
+                selectedMonth={selectedMonth}
+                startDate={startDate}
+                endDate={endDate}
+              />
+            )}
+
             {canViewCallScreenshots && (
               <TelecallerCallSummaryPanel
                 branchId={selectedBranch}
                 selectedDate={selectedDate || undefined}
                 selectedMonth={selectedMonth}
+                startDate={startDate}
+                endDate={endDate}
                 viewerRole={effectiveRole === 'admin' ? 'admin' : 'admission_officer'}
               />
             )}
@@ -599,7 +767,7 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
               <h3 className="font-bold text-slate-900 text-sm">
                 Staff Daily Reports ({workReports.length} records)
               </h3>
-              <span className="text-xs text-slate-400 font-semibold">{selectedDate || 'All Dates'}</span>
+              <span className="text-xs text-slate-400 font-semibold">{periodLabel}</span>
             </div>
 
             {workReports.length === 0 ? (
@@ -806,7 +974,7 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
               <h3 className="font-bold text-slate-900 text-sm">
                 Manager Daily Reports ({managerReports.length} records)
               </h3>
-              <span className="text-xs text-slate-400 font-semibold">{selectedMonth !== 'all' ? selectedMonth : (selectedDate || 'All Dates')}</span>
+              <span className="text-xs text-slate-400 font-semibold">{periodLabel}</span>
             </div>
 
             {managerReports.length === 0 ? (
@@ -883,7 +1051,7 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
                   Daily shift punch logs for all branch managers and teaching/telecalling staff
                 </p>
               </div>
-              <span className="text-xs text-slate-400 font-semibold">{selectedMonth !== 'all' ? selectedMonth : (selectedDate || 'All Dates')}</span>
+              <span className="text-xs text-slate-400 font-semibold">{periodLabel}</span>
             </div>
 
             {staffAttendance.length === 0 ? (
@@ -1097,7 +1265,7 @@ export const ReportsViewer: React.FC<{ initialBranch?: BranchId | 'all'; initial
               <h3 className="font-bold text-slate-900 text-sm">
                 Student Attendance Logs ({studentAttendance.length} records)
               </h3>
-              <span className="text-xs text-slate-400 font-semibold">{selectedDate || 'All Dates'}</span>
+              <span className="text-xs text-slate-400 font-semibold">{periodLabel}</span>
             </div>
 
             {studentAttendance.length === 0 ? (

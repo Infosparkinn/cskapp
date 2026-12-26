@@ -16,7 +16,7 @@ global.window = {
   dispatchEvent: () => {}
 };
 
-import { dbService, getTodayDate, BRANCHES, formatCallDuration, parseDurationTextToSeconds } from './src/services/db.js';
+import { dbService, getTodayDate, getAvailableMonths, BRANCHES, formatCallDuration, parseDurationTextToSeconds } from './src/services/db.js';
 import { parseDialerScreenshotText } from './src/services/callLogOcr.js';
 import { noticeMatchesUser, getUnreadNotices, markNoticeRead } from './src/services/noticeNotifications.js';
 
@@ -430,6 +430,70 @@ markNoticeRead(staffUser.id, notice.id);
 assert(
   !getUnreadNotices([notice], staffUser).some(n => n.id === notice.id),
   'Marking notice read clears it from member unread count'
+);
+
+// STAGE 8: DYNAMIC MONTHS, FROM-TO DATE RANGE FILTERING & BEST EMPLOYEE RANKING
+console.log('\n--- STAGE 8: DATE RANGE FILTERS & BEST EMPLOYEE LEADERBOARD ---');
+const currentMonthStr = todayStr.slice(0, 7);
+const availMonths = getAvailableMonths();
+assert(
+  availMonths.some(m => m.value === currentMonthStr),
+  `getAvailableMonths() includes current month (${currentMonthStr})`
+);
+
+// Seed two distinct dates & employees to verify startDate/endDate filtering and ranking
+const dEarlier = '2026-12-05';
+const dLater = '2026-12-15';
+dbService.saveWorkReport({
+  staffId: 'usr-stf-dharshini',
+  staffName: 'R.DHARSHINI',
+  branchId: 'new_bus_stand',
+  date: dEarlier,
+  reportType: 'telecalling',
+  telecalling: {
+    todayCalls: 120,
+    todayFollowUp: 10,
+    todayEnquiry: 8,
+    todayAdmission: 2,
+    notes: 'Range test earlier'
+  }
+});
+dbService.saveWorkReport({
+  staffId: 'usr-stf-priya',
+  staffName: 'S.Priya',
+  branchId: 'dadagapatty',
+  date: dLater,
+  reportType: 'telecalling',
+  telecalling: {
+    todayCalls: 60,
+    todayFollowUp: 6,
+    todayEnquiry: 4,
+    todayAdmission: 5,
+    notes: 'Range test later'
+  }
+});
+const rangeReportsEarly = dbService.getWorkReports(undefined, undefined, 'all', undefined, '2026-12-01', '2026-12-10');
+assert(
+  rangeReportsEarly.some(r => r.staffId === 'usr-stf-dharshini' && r.date === dEarlier) &&
+  !rangeReportsEarly.some(r => r.staffId === 'usr-stf-priya' && r.date === dLater),
+  'getWorkReports filters strictly by startDate and endDate'
+);
+const bestRange = dbService.getBestEmployeeRanking('all', undefined, '2026-12-01', '2026-12-20');
+assert(
+  bestRange.bestOverall?.staffId === 'usr-stf-priya',
+  `Best Employee ranks S.Priya #1 by score (Admissions×10 + Enquiries×3 + Calls×0.1), got ${bestRange.bestOverall?.staffName}`
+);
+assert(
+  bestRange.topCalls?.staffId === 'usr-stf-dharshini',
+  `Most Calls champion is R.DHARSHINI (120 calls), got ${bestRange.topCalls?.staffName}`
+);
+assert(
+  bestRange.topEnquiries?.staffId === 'usr-stf-dharshini',
+  `Most Enquiries champion is R.DHARSHINI (8 enquiries), got ${bestRange.topEnquiries?.staffName}`
+);
+assert(
+  bestRange.topAdmissions?.staffId === 'usr-stf-priya',
+  `Most Admissions champion is S.Priya (5 admissions), got ${bestRange.topAdmissions?.staffName}`
 );
 
 console.log('\n========================================================');

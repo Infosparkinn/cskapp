@@ -53,7 +53,8 @@ import { LMSManager } from '../lms/LMSManager';
 import { IMSManager } from '../ims/IMSManager';
 import { NoticeBoardManager } from '../erp/NoticeBoardManager';
 import { TelecallerCallSummaryPanel } from '../common/TelecallerCallSummaryPanel';
-import { dbService, getTodayDate, BRANCHES, downloadCSV, getRoleLabel, formatCallDuration } from '../../services/db';
+import { BestEmployeeSpotlight } from './BestEmployeeSpotlight';
+import { dbService, getTodayDate, getAvailableMonths, BRANCHES, downloadCSV, getRoleLabel, formatCallDuration } from '../../services/db';
 import { getLastCloudSyncError } from '../../services/firebase';
 import { useAuth } from '../../context/AuthContext';
 import type { CenterStats, BranchId, Course, CourseType, AttendanceLocation } from '../../types';
@@ -65,6 +66,22 @@ interface AdminDashboardProps {
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal }) => {
   const { currentUser, currentBranch, setCurrentBranch } = useAuth();
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
+  const [startDate, setStartDate] = useState<string>('');
+  const [endDate, setEndDate] = useState<string>('');
+  const availableMonths = getAvailableMonths();
+  const hasDateRange = Boolean(startDate || endDate);
+  const effectiveMonth = hasDateRange ? undefined : (selectedMonth !== 'all' ? selectedMonth : undefined);
+  const effectiveStartDate = startDate || undefined;
+  const effectiveEndDate = endDate || undefined;
+  const periodLabel = hasDateRange
+    ? `${startDate || 'Start'} → ${endDate || 'Today'}`
+    : selectedMonth !== 'all'
+      ? selectedMonth
+      : 'all months';
+  const periodSlug = (hasDateRange
+    ? `${startDate || 'start'}_to_${endDate || 'today'}`
+    : selectedMonth !== 'all' ? selectedMonth : 'all'
+  ).replace(/[^a-zA-Z0-9_-]/g, '_');
   const [activeTab, setActiveTab] = useState<
     | 'overview' 
     | 'crm' 
@@ -93,7 +110,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
     subtitle: string;
     mapsUrl?: string;
   } | null>(null);
-  const [stats, setStats] = useState<CenterStats>(dbService.getStats(currentBranch, selectedMonth !== 'all' ? selectedMonth : undefined));
+  const [stats, setStats] = useState<CenterStats>(dbService.getStats(currentBranch, effectiveMonth));
 
   const closeAndDeleteSelfie = () => {
     if (previewSelfie) {
@@ -117,8 +134,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
 
   // Leaves & Permissions Executive Overview Stats
   const branchFilter = currentBranch as BranchId | 'all';
-  const allOverviewLeaves = dbService.getLeaves(undefined, branchFilter, selectedMonth !== 'all' ? selectedMonth : undefined, 'all');
-  const allOverviewPerms = dbService.getStaffPermissions(undefined, selectedMonth !== 'all' ? selectedMonth : undefined, branchFilter, 'all');
+  const allOverviewLeaves = dbService.getLeaves(undefined, branchFilter, effectiveMonth, 'all', effectiveStartDate, effectiveEndDate);
+  const allOverviewPerms = dbService.getStaffPermissions(undefined, effectiveMonth, branchFilter, 'all', effectiveStartDate, effectiveEndDate);
   const pendingLeavesCount = allOverviewLeaves.filter(l => l.status === 'pending').length;
   const pendingPermsCount = allOverviewPerms.filter(p => p.status === 'pending').length;
 
@@ -236,10 +253,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
   };
 
   useEffect(() => {
-    setStats(dbService.getStats(currentBranch, selectedMonth !== 'all' ? selectedMonth : undefined));
+    setStats(dbService.getStats(currentBranch, effectiveMonth));
     const handleDbChange = () => {
       setDbVersion(v => v + 1);
-      setStats(dbService.getStats(currentBranch, selectedMonth !== 'all' ? selectedMonth : undefined));
+      setStats(dbService.getStats(currentBranch, effectiveMonth));
     };
     const handleCloudError = (e: Event) => {
       const detail = (e as CustomEvent).detail;
@@ -251,7 +268,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
       window.removeEventListener('educenter-db-change', handleDbChange);
       window.removeEventListener('educenter-cloud-error', handleCloudError);
     };
-  }, [currentBranch, selectedMonth]);
+  }, [currentBranch, effectiveMonth]);
 
   const todayStr = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -358,10 +375,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
   };
 
   const handleExportStaffAttendance = () => {
-    const list = dbService.getStaffAttendance(undefined, currentBranch, selectedMonth !== 'all' ? selectedMonth : undefined);
+    const list = dbService.getStaffAttendance(undefined, currentBranch, effectiveMonth, effectiveStartDate, effectiveEndDate);
     const branchFilter = currentBranch as BranchId | 'all';
-    const leavesList = dbService.getLeaves(undefined, branchFilter, selectedMonth !== 'all' ? selectedMonth : undefined, 'all');
-    const permissionsList = dbService.getStaffPermissions(undefined, selectedMonth !== 'all' ? selectedMonth : undefined, branchFilter, 'all');
+    const leavesList = dbService.getLeaves(undefined, branchFilter, effectiveMonth, 'all', effectiveStartDate, effectiveEndDate);
+    const permissionsList = dbService.getStaffPermissions(undefined, effectiveMonth, branchFilter, 'all', effectiveStartDate, effectiveEndDate);
 
     const headers = [
       'Attendance ID', 'Date', 'Branch / Campus', 'Full Name', 'Role',
@@ -464,11 +481,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
     });
 
     const rows = [...punchedRows, ...leaveRows];
-    downloadCSV(`csk-staff-and-manager-attendance-${currentBranch}-${selectedMonth || 'all'}.csv`, headers, rows);
+    downloadCSV(`csk-staff-and-manager-attendance-${currentBranch}-${periodSlug}.csv`, headers, rows);
   };
 
   const handleExportWorkReports = () => {
-    const list = dbService.getWorkReports(undefined, undefined, currentBranch, selectedMonth !== 'all' ? selectedMonth : undefined);
+    const list = dbService.getWorkReports(undefined, undefined, currentBranch, effectiveMonth, effectiveStartDate, effectiveEndDate);
     const headers = ['Report ID', 'Branch', 'Date', 'Staff Name', 'Job Type', 'Effective Calls', 'Reported Calls', 'Total Call Duration', 'Avg Call Duration', 'Follow Up', 'Enquiry', 'Admission', 'Call Screenshots', 'Verified By', 'Total Teaching Done', 'Teaching Details', 'Remarks'];
     const rows = list.map(r => {
       const b = BRANCHES.find(br => br.id === r.branchId);
@@ -498,11 +515,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
         r.overallRemarks || ''
       ];
     });
-    downloadCSV(`csk-staff-work-reports-${currentBranch}-${selectedMonth || 'all'}.csv`, headers, rows);
+    downloadCSV(`csk-staff-work-reports-${currentBranch}-${periodSlug}.csv`, headers, rows);
   };
 
   const handleExportManagerReports = () => {
-    const list = dbService.getManagerDailyReports(undefined, undefined, currentBranch, selectedMonth !== 'all' ? selectedMonth : undefined);
+    const list = dbService.getManagerDailyReports(undefined, undefined, currentBranch, effectiveMonth, effectiveStartDate, effectiveEndDate);
     const headers = ['Report ID', 'Branch', 'Date', 'Manager Name', 'Enquiries', 'Admissions', 'Fees Pending (Rs)', 'Pending Breakdown', 'Total Students', 'Absent Students', 'Absent Staff', 'Notes'];
     const rows = list.map(r => {
       const b = BRANCHES.find(br => br.id === r.branchId);
@@ -521,7 +538,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
         r.notes || ''
       ];
     });
-    downloadCSV(`csk-manager-reports-${currentBranch}-${selectedMonth || 'all'}.csv`, headers, rows);
+    downloadCSV(`csk-manager-reports-${currentBranch}-${periodSlug}.csv`, headers, rows);
   };
 
   return (
@@ -567,21 +584,56 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
               Switch Active Branch View:
             </p>
 
-            {/* Month-wise filter */}
-            <div className="flex items-center gap-1.5 bg-white/10 px-3 py-1.5 rounded-xl border border-white/15 text-xs self-start sm:self-auto">
-              <Calendar className="w-3.5 h-3.5 text-amber-300" />
-              <span className="text-slate-300 font-medium">Month Filter:</span>
-              <select
-                value={selectedMonth}
-                onChange={e => setSelectedMonth(e.target.value)}
-                className="bg-transparent text-white font-bold outline-hidden cursor-pointer"
-              >
-                <option value="all" className="bg-slate-900 text-white">All Months (Overall)</option>
-                <option value="2026-11" className="bg-slate-900 text-white">November 2026 (Current)</option>
-                <option value="2026-10" className="bg-slate-900 text-white">October 2026</option>
-                <option value="2026-09" className="bg-slate-900 text-white">September 2026</option>
-                <option value="2026-08" className="bg-slate-900 text-white">August 2026</option>
-              </select>
+            {/* Month-wise & From-To Date Range Filter */}
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              <div className="flex items-center gap-1.5 bg-white/10 px-3 py-1.5 rounded-xl border border-white/15 text-xs">
+                <Calendar className="w-3.5 h-3.5 text-amber-300" />
+                <span className="text-slate-300 font-medium">Month:</span>
+                <select
+                  value={hasDateRange ? 'all' : selectedMonth}
+                  onChange={e => {
+                    setSelectedMonth(e.target.value);
+                    setStartDate('');
+                    setEndDate('');
+                  }}
+                  className="bg-transparent text-white font-bold outline-hidden cursor-pointer"
+                >
+                  <option value="all" className="bg-slate-900 text-white">All Months (Overall)</option>
+                  {availableMonths.map(m => (
+                    <option key={m.value} value={m.value} className="bg-slate-900 text-white">{m.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 bg-white/10 px-2.5 py-1.5 rounded-xl border border-white/15 text-xs">
+                <span className="text-blue-200 font-bold">From:</span>
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={e => setStartDate(e.target.value)}
+                  max={endDate || undefined}
+                  className="bg-slate-900/60 border border-white/20 text-white rounded-lg px-1.5 py-0.5 text-[11px] font-semibold outline-hidden"
+                  aria-label="Filter from date"
+                />
+                <span className="text-blue-200 font-bold">To:</span>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={e => setEndDate(e.target.value)}
+                  min={startDate || undefined}
+                  className="bg-slate-900/60 border border-white/20 text-white rounded-lg px-1.5 py-0.5 text-[11px] font-semibold outline-hidden"
+                  aria-label="Filter to date"
+                />
+                {hasDateRange && (
+                  <button
+                    type="button"
+                    onClick={() => { setStartDate(''); setEndDate(''); }}
+                    className="text-[10px] font-extrabold text-amber-300 hover:text-amber-200 cursor-pointer ml-0.5"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 
@@ -925,7 +977,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
                   )}
                 </div>
                 <p className="text-xs text-purple-200/80 mt-1">
-                  Active in {selectedMonth !== 'all' ? selectedMonth : 'all months'}: <strong>{allOverviewLeaves.length} leaves</strong> ({allOverviewLeaves.reduce((a, b) => a + (Number(b.totalDays) || 1), 0)} days) • <strong>{allOverviewPerms.length} permissions</strong> ({allOverviewPerms.reduce((a, b) => a + (Number(b.durationHours) || 0), 0)} hrs) across branch managers & staff.
+                  Active in {periodLabel}: <strong>{allOverviewLeaves.length} leaves</strong> ({allOverviewLeaves.reduce((a, b) => a + (Number(b.totalDays) || 1), 0)} days) • <strong>{allOverviewPerms.length} permissions</strong> ({allOverviewPerms.reduce((a, b) => a + (Number(b.durationHours) || 0), 0)} hrs) across branch managers & staff.
                 </p>
               </div>
             </div>
@@ -1091,10 +1143,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
             </div>
           </div>
 
+          {/* Best Employee Leaderboard (Calls, Enquiries & Admissions Provided) */}
+          <BestEmployeeSpotlight
+            branchId={currentBranch}
+            selectedMonth={selectedMonth}
+            startDate={startDate}
+            endDate={endDate}
+          />
+
           {/* Per-Telecaller Total Calls & Call Duration Summary (calculated from submitted screenshots) */}
           <TelecallerCallSummaryPanel
             branchId={currentBranch}
             selectedMonth={selectedMonth}
+            startDate={startDate}
+            endDate={endDate}
             viewerRole="admin"
           />
 
@@ -1514,12 +1576,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
 
       {/* LEAVES & PERMISSIONS MANAGEMENT TAB */}
       {activeTab === 'leaves_permissions' && (
-        <LeavesPermissionsManager viewerRole="admin" />
+        <LeavesPermissionsManager
+          viewerRole="admin"
+          initialMonth={selectedMonth}
+          startDate={startDate}
+          endDate={endDate}
+        />
       )}
 
       {/* REPORTS VIEWER TAB */}
       {activeTab === 'reports' && (
-        <ReportsViewer initialBranch={currentBranch} initialMonth={selectedMonth} viewerRole="admin" />
+        <ReportsViewer
+          initialBranch={currentBranch}
+          initialMonth={selectedMonth}
+          initialStartDate={startDate}
+          initialEndDate={endDate}
+          viewerRole="admin"
+        />
       )}
 
       {/* COURSES & INTERNSHIPS MANAGEMENT TAB ("make all course create should be editable like i can alter whever manager can") */}
