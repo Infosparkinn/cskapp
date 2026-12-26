@@ -20,8 +20,10 @@ import {
 import { dbService, getTodayDate, BRANCHES, computeTeachingSummary } from '../../services/db';
 import type { DailyWorkReport, TeachingReportItem, Course, BranchId } from '../../types';
 
-// Compress uploaded phone call log screenshot to crisp OCR-readable JPEG for reliable cloud sync
-function compressScreenshot(file: File, maxWidth = 960): Promise<string> {
+const MAX_CALL_SCREENSHOTS = 10;
+
+// Compress uploaded phone call log screenshot to OCR-readable JPEG sized to fit up to 10 images within Firestore's 1 MB document limit
+function compressScreenshot(file: File, maxWidth = 720, quality = 0.6, maxBytes = 85000): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Failed to read image file.'));
@@ -29,15 +31,25 @@ function compressScreenshot(file: File, maxWidth = 960): Promise<string> {
       const img = new Image();
       img.onerror = () => reject(new Error('Invalid image file.'));
       img.onload = () => {
-        const scale = img.naturalWidth > maxWidth ? maxWidth / img.naturalWidth : 1;
-        const w = Math.max(1, Math.round(img.naturalWidth * scale));
-        const h = Math.max(1, Math.round(img.naturalHeight * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (ctx) ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.78));
+        const render = (targetMaxW: number, q: number): string => {
+          const scale = img.naturalWidth > targetMaxW ? targetMaxW / img.naturalWidth : 1;
+          const w = Math.max(1, Math.round(img.naturalWidth * scale));
+          const h = Math.max(1, Math.round(img.naturalHeight * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (ctx) ctx.drawImage(img, 0, 0, w, h);
+          return canvas.toDataURL('image/jpeg', q);
+        };
+        let dataUrl = render(maxWidth, quality);
+        if (dataUrl.length > maxBytes) {
+          dataUrl = render(600, 0.5);
+        }
+        if (dataUrl.length > maxBytes) {
+          dataUrl = render(520, 0.42);
+        }
+        resolve(dataUrl);
       };
       img.src = String(reader.result);
     };
@@ -168,9 +180,9 @@ export const StaffDailyReportForm: React.FC<StaffDailyReportFormProps> = ({
     if (files.length === 0) return;
     setScreenshotError(null);
 
-    const remainingSlots = Math.max(0, 4 - callScreenshots.length);
+    const remainingSlots = Math.max(0, MAX_CALL_SCREENSHOTS - callScreenshots.length);
     if (remainingSlots === 0) {
-      setScreenshotError('Maximum 4 screenshots allowed per daily report.');
+      setScreenshotError(`Maximum ${MAX_CALL_SCREENSHOTS} screenshots allowed per daily report.`);
       e.target.value = '';
       return;
     }
@@ -185,7 +197,10 @@ export const StaffDailyReportForm: React.FC<StaffDailyReportFormProps> = ({
         compressed.push(dataUrl);
       }
       if (compressed.length > 0) {
-        setCallScreenshots(prev => [...prev, ...compressed].slice(0, 4));
+        setCallScreenshots(prev => [...prev, ...compressed].slice(0, MAX_CALL_SCREENSHOTS));
+        if (files.length > remainingSlots) {
+          setScreenshotError(`Limit is ${MAX_CALL_SCREENSHOTS} screenshots — added the first ${remainingSlots} image(s).`);
+        }
       } else {
         setScreenshotError('Please select valid image screenshot files.');
       }
@@ -522,7 +537,7 @@ export const StaffDailyReportForm: React.FC<StaffDailyReportFormProps> = ({
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <span className="font-bold text-slate-900 flex items-center gap-1.5">
                     <ImagePlus className="w-4 h-4 text-blue-600" />
-                    Phone Call Log Screenshot <span className="text-[10px] font-semibold text-slate-400">(Up to 4)</span>
+                    Phone Call Log Screenshot <span className="text-[10px] font-semibold text-slate-400">(Up to {MAX_CALL_SCREENSHOTS})</span>
                   </span>
                   <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-indigo-50 text-indigo-800 px-2 py-0.5 rounded-full border border-indigo-200">
                     <Lock className="w-2.5 h-2.5" /> Admin &amp; Admission Officer Only
@@ -545,19 +560,19 @@ export const StaffDailyReportForm: React.FC<StaffDailyReportFormProps> = ({
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={screenshotUploading || callScreenshots.length >= 4}
+                    disabled={screenshotUploading || callScreenshots.length >= MAX_CALL_SCREENSHOTS}
                     onClick={() => screenshotInputRef.current?.click()}
                     className="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <ImagePlus className="w-3.5 h-3.5" />
                     {screenshotUploading
                       ? 'Compressing...'
-                      : callScreenshots.length >= 4
-                        ? 'Max 4 Attached'
+                      : callScreenshots.length >= MAX_CALL_SCREENSHOTS
+                        ? `Max ${MAX_CALL_SCREENSHOTS} Attached`
                         : 'Upload Call Screenshot(s)'}
                   </button>
                   <span className="text-[11px] text-slate-500 font-semibold">
-                    {callScreenshots.length} / 4 attached
+                    {callScreenshots.length} / {MAX_CALL_SCREENSHOTS} attached
                   </span>
                 </div>
 

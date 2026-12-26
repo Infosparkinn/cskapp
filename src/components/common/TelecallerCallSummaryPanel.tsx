@@ -576,13 +576,13 @@ export const CallDurationVerifyModal: React.FC<CallDurationVerifyModalProps> = (
           {/* Left: Uploaded Phone Dialer Screenshot(s) */}
           {screenshots.length > 0 && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between flex-wrap gap-2">
                 <span className="text-[11px] font-extrabold text-indigo-900 flex items-center gap-1">
                   <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
                   Phone Screenshot ({activeImgIdx + 1} / {screenshots.length})
                 </span>
                 {screenshots.length > 1 && (
-                  <div className="flex gap-1">
+                  <div className="flex flex-wrap justify-end gap-1">
                     {screenshots.map((_, i) => (
                       <button
                         key={i}
