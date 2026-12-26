@@ -435,6 +435,31 @@ export interface StudyMaterial {
   timestamp: number;
 }
 
+export type LmsDocumentCategory = 'syllabus' | 'study_material';
+
+export interface LmsDocument {
+  id: string;
+  courseId: string;
+  courseName: string;
+  category: LmsDocumentCategory;
+  title: string;
+  moduleLabel?: string;
+  description?: string;
+  fileName: string;
+  fileSize: number;
+  mimeType: 'application/pdf';
+  storageMode: 'inline' | 'chunked' | 'external';
+  pdfData?: string;
+  chunkCount?: number;
+  externalUrl?: string;
+  uploadedBy: string;
+  uploadedById?: string;
+  uploadedByRole: UserRole;
+  branchId?: BranchId;
+  date: string;
+  timestamp: number;
+}
+
 export interface InventoryItem {
   id: string;
   branchId: BranchId;

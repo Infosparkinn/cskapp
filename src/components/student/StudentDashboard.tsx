@@ -170,7 +170,12 @@ export const StudentDashboard: React.FC = () => {
       </div>
 
       {activeTab === 'lms' ? (
-        <LMSManager />
+        <LMSManager
+          viewerRole="student"
+          currentUser={currentUser}
+          studentCourseName={currentUser.courseName}
+          branchId={currentUser.branchId}
+        />
       ) : activeTab === 'notices' ? (
         <NoticeBoardManager viewerRole="student" currentBranchId={currentUser.branchId} currentUserName={currentUser.name} />
       ) : (

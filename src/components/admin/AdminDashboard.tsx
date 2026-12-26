@@ -1546,7 +1546,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
 
       {/* LMS CURRICULUM TAB */}
       {activeTab === 'lms' && (
-        <LMSManager />
+        <LMSManager
+          viewerRole="admin"
+          currentUser={currentUser}
+          branchId={currentBranch}
+        />
       )}
 
       {/* IMS LAB ASSETS TAB */}

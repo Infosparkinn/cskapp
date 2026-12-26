@@ -5,6 +5,7 @@ import {
   collection, 
   doc, 
   setDoc, 
+  getDoc,
   deleteDoc,
   getDocs, 
   onSnapshot 
@@ -151,6 +152,20 @@ export async function replaceDocumentInCloud(collectionName: string, docId: stri
   } catch (err) {
     recordCloudError(`${collectionName}/${docId}`, err);
     return false;
+  }
+}
+
+export async function fetchDocumentFromCloud(collectionName: string, docId: string): Promise<any | null> {
+  const { db } = getFirebaseApp();
+  if (!db) return null;
+  try {
+    const docRef = doc(db, collectionName, docId);
+    const snap = await getDoc(docRef);
+    clearCloudError();
+    return snap.exists() ? snap.data() : null;
+  } catch (err) {
+    recordCloudError(`${collectionName}/${docId}`, err);
+    return null;
   }
 }
 

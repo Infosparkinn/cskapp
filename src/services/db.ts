@@ -29,9 +29,12 @@ import type {
   CampusNotice,
   EmployeeRole,
   UserRole,
-  AttendanceLocation
+  AttendanceLocation,
+  LmsDocument,
+  LmsDocumentCategory
 } from '../types';
 import { syncDocumentToCloud, replaceDocumentInCloud, fetchCollectionFromCloud, subscribeToCloudCollection, deleteDocumentFromCloud } from './firebase';
+import { savePdfToCache, deleteLmsPdfPayload, stripPdfPayload } from './lmsPdfStorage';
 import { Capacitor } from '@capacitor/core';
 import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
@@ -359,6 +362,7 @@ const KEY_FEE_REMINDERS = 'csk_fee_reminders_v2';
 const KEY_EXPENSES = 'csk_expenses_v2';
 const KEY_SALARY_SLIPS = 'csk_salary_slips_v3';
 const KEY_NOTICES = 'csk_notices_v2';
+const KEY_LMS_DOCUMENTS = 'csk_lms_documents_v1';
 
 // Selfie auto-expiry duration: 12 hours
 export const SELFIE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -2400,6 +2404,16 @@ export const dbService = {
       if (cloudNotices !== null) {
         saveToStorage(KEY_NOTICES, cloudNotices);
       }
+      const cloudLmsDocs = await fetchCollectionFromCloud('lms_documents');
+      if (cloudLmsDocs !== null) {
+        const metaOnly = (cloudLmsDocs as LmsDocument[]).map(d => {
+          if (d.pdfData) {
+            savePdfToCache(d.id, d.pdfData).catch(() => {});
+          }
+          return stripPdfPayload(d);
+        });
+        saveToStorage(KEY_LMS_DOCUMENTS, metaOnly);
+      }
       window.dispatchEvent(new Event('educenter-db-change'));
       return true;
     } catch {
@@ -3037,6 +3051,54 @@ export const dbService = {
     return false;
   },
 
+  // ==========================================
+  // 6. LMS SYLLABUS & STUDY MATERIAL PDFs
+  // ==========================================
+  getLmsDocuments(courseId?: string, category?: LmsDocumentCategory | 'all'): LmsDocument[] {
+    let list = loadFromStorage<LmsDocument[]>(KEY_LMS_DOCUMENTS, []);
+    if (courseId && courseId !== 'all') {
+      list = list.filter(d => d.courseId === courseId);
+    }
+    if (category && category !== 'all') {
+      list = list.filter(d => d.category === category);
+    }
+    return list.sort((a, b) => b.timestamp - a.timestamp);
+  },
+
+  addLmsDocument(docInput: Omit<LmsDocument, 'id' | 'timestamp'> & { id?: string }): LmsDocument {
+    const list = loadFromStorage<LmsDocument[]>(KEY_LMS_DOCUMENTS, []);
+    const newDoc: LmsDocument = {
+      ...docInput,
+      id: docInput.id || `lms-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      timestamp: Date.now()
+    };
+    const metaDoc = stripPdfPayload(newDoc);
+    list.unshift(metaDoc);
+    saveToStorage(KEY_LMS_DOCUMENTS, list);
+    if (newDoc.pdfData) {
+      savePdfToCache(newDoc.id, newDoc.pdfData).catch(() => {});
+    }
+    syncDocumentToCloud('lms_documents', newDoc.id, newDoc);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new Event('educenter-db-change'));
+    }
+    return metaDoc;
+  },
+
+  deleteLmsDocument(id: string): boolean {
+    const list = loadFromStorage<LmsDocument[]>(KEY_LMS_DOCUMENTS, []);
+    const target = list.find(d => d.id === id);
+    if (!target) return false;
+    const updated = list.filter(d => d.id !== id);
+    saveToStorage(KEY_LMS_DOCUMENTS, updated);
+    deleteDocumentFromCloud('lms_documents', id);
+    deleteLmsPdfPayload(target).catch(() => {});
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new Event('educenter-db-change'));
+    }
+    return true;
+  },
+
   // REAL-TIME FIRESTORE MULTI-DEVICE SYNC
   initCloudListeners(): () => void {
     const unsubUsers = subscribeToCloudCollection('users', (cloudUsers) => {
@@ -3123,6 +3185,19 @@ export const dbService = {
       }
     });
 
+    const unsubLmsDocs = subscribeToCloudCollection('lms_documents', (cloudDocs) => {
+      if (cloudDocs) {
+        const metaOnly = (cloudDocs as LmsDocument[]).map(d => {
+          if (d.pdfData) {
+            savePdfToCache(d.id, d.pdfData).catch(() => {});
+          }
+          return stripPdfPayload(d);
+        });
+        localStorage.setItem(KEY_LMS_DOCUMENTS, JSON.stringify(metaOnly));
+        window.dispatchEvent(new Event('educenter-db-change'));
+      }
+    });
+
     return () => {
       if (unsubUsers) unsubUsers();
       if (unsubStaffAtt) unsubStaffAtt();
@@ -3133,6 +3208,7 @@ export const dbService = {
       if (unsubManagerReports) unsubManagerReports();
       if (unsubCourses) unsubCourses();
       if (unsubNotices) unsubNotices();
+      if (unsubLmsDocs) unsubLmsDocs();
     };
   },
 
@@ -3152,6 +3228,7 @@ export const dbService = {
     localStorage.setItem(KEY_EXPENSES, JSON.stringify(INITIAL_EXPENSES));
     localStorage.setItem(KEY_SALARY_SLIPS, JSON.stringify(INITIAL_SALARY_SLIPS));
     localStorage.setItem(KEY_NOTICES, JSON.stringify(INITIAL_NOTICES));
+    localStorage.setItem(KEY_LMS_DOCUMENTS, JSON.stringify([]));
     window.dispatchEvent(new Event('educenter-db-change'));
   }
 };

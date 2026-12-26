@@ -19,6 +19,19 @@ global.window = {
 import { dbService, getTodayDate, getAvailableMonths, BRANCHES, formatCallDuration, parseDurationTextToSeconds } from './src/services/db.js';
 import { parseDialerScreenshotText } from './src/services/callLogOcr.js';
 import { noticeMatchesUser, getUnreadNotices, markNoticeRead } from './src/services/noticeNotifications.js';
+import {
+  isPdfFile,
+  validatePdfFile,
+  canUserUploadLms,
+  canUserDeleteLmsDoc,
+  splitBase64Chunks,
+  joinBase64Chunks,
+  normalizePdfFileName,
+  normalizePdfExternalUrl,
+  getEmbeddableExternalPdfUrl,
+  stripPdfPayload,
+  MAX_DIRECT_PDF_BYTES
+} from './src/services/lmsPdfStorage.js';
 
 console.log('========================================================');
 console.log('CSK ACADEMY & INFOSPARK ERP - END-TO-END WORKFLOW VERIFIER');
@@ -495,6 +508,76 @@ assert(
   bestRange.topAdmissions?.staffId === 'usr-stf-priya',
   `Most Admissions champion is S.Priya (5 admissions), got ${bestRange.topAdmissions?.staffName}`
 );
+
+// STAGE 9: LMS PDF-ONLY SYLLABUS & STUDY MATERIALS
+console.log('\n--- STAGE 9: LMS PDF SYLLABUS & STUDY MATERIALS ---');
+assert(isPdfFile({ name: 'syllabus.pdf', type: 'application/pdf' }), 'Accepts valid .pdf file');
+assert(isPdfFile({ name: 'notes.PDF', type: '' }), 'Accepts uppercase .PDF extension even with empty MIME');
+assert(!isPdfFile({ name: 'slides.pptx', type: 'application/vnd.ms-powerpoint' }), 'Rejects non-PDF (.pptx)');
+assert(validatePdfFile({ name: 'doc.docx', type: 'application/msword', size: 1024 }) !== null, 'validatePdfFile rejects .docx');
+assert(validatePdfFile({ name: 'huge.pdf', type: 'application/pdf', size: MAX_DIRECT_PDF_BYTES + 1 }) !== null, 'validatePdfFile rejects PDFs > 5 MB');
+assert(validatePdfFile({ name: 'ok.pdf', type: 'application/pdf', size: 250000 }) === null, 'validatePdfFile accepts valid 250 KB PDF');
+assert(normalizePdfFileName('React Hooks Notes') === 'React Hooks Notes.pdf', 'normalizePdfFileName appends .pdf');
+assert(
+  normalizePdfExternalUrl('https://drive.google.com/file/d/ABC123xyz/view?usp=sharing') !== null &&
+  getEmbeddableExternalPdfUrl('https://drive.google.com/file/d/ABC123xyz/view?usp=sharing') === 'https://drive.google.com/file/d/ABC123xyz/preview',
+  'Google Drive PDF link converts cleanly to embeddable preview URL'
+);
+assert(normalizePdfExternalUrl('javascript:alert(1)') === null, 'Rejects non-http/https external URLs');
+
+const bigSample = 'data:application/pdf;base64,' + 'A'.repeat(1_000_000);
+const chunks = splitBase64Chunks(bigSample, 450_000);
+assert(chunks.length === 3 && joinBase64Chunks(chunks) === bigSample, 'Large PDF chunk split & rejoin is lossless');
+
+// Role-based upload/delete permissions
+const teachingStaff = dbService.getUserById('usr-stf-anand'); // teaching
+const bothStaff = dbService.getUserById('usr-stf-aswini'); // both (branch_manager/teaching+telecalling)
+const telecallerOnly = dbService.getUserById('usr-stf-priya'); // telecalling
+const gmUser = dbService.getUserById('usr-gm-raja'); // manager
+const aoUser = dbService.getUserById('usr-ao-karthick'); // admission_officer
+const studentUser = dbService.getStudentList()[0] || { id: 'stu-test', role: 'student', name: 'Test Student' };
+
+assert(canUserUploadLms(adminUser), 'Admin can upload LMS PDFs');
+assert(canUserUploadLms(gmUser), 'Manager (Raja Cyril) can upload LMS PDFs');
+assert(canUserUploadLms(bothStaff), 'Branch Manager / Trainer & Telecaller (Aswini) can upload LMS PDFs');
+assert(canUserUploadLms(teachingStaff), 'Teaching staff (Anand) can upload LMS PDFs');
+assert(!canUserUploadLms(telecallerOnly), 'Telecaller-only staff (S.Priya) CANNOT upload LMS PDFs');
+assert(!canUserUploadLms(aoUser), 'Admission Officer (Karthick) CANNOT upload LMS PDFs');
+assert(!canUserUploadLms(studentUser), 'Students CANNOT upload LMS PDFs');
+
+const coursesList = dbService.getCourses();
+const crsA = coursesList[0];
+const crsB = coursesList[1] || coursesList[0];
+const uploadedSyllabus = dbService.addLmsDocument({
+  courseId: crsA.id,
+  courseName: crsA.name,
+  category: 'syllabus',
+  title: 'Complete Course Syllabus',
+  moduleLabel: 'Full Syllabus',
+  fileName: 'syllabus.pdf',
+  fileSize: 120000,
+  mimeType: 'application/pdf',
+  storageMode: 'inline',
+  pdfData: 'data:application/pdf;base64,JVBERi0xLjQK',
+  uploadedBy: teachingStaff.name,
+  uploadedById: teachingStaff.id,
+  uploadedByRole: 'staff',
+  branchId: teachingStaff.branchId,
+  date: todayStr
+});
+assert(!uploadedSyllabus.pdfData, 'localStorage metadata strips raw pdfData to avoid 5MB quota');
+const syllabusForA = dbService.getLmsDocuments(crsA.id, 'syllabus');
+const syllabusForB = dbService.getLmsDocuments(crsB.id, 'syllabus');
+assert(syllabusForA.some(d => d.id === uploadedSyllabus.id), 'Syllabus PDF appears under its assigned course');
+assert(crsA.id === crsB.id || !syllabusForB.some(d => d.id === uploadedSyllabus.id), 'Syllabus PDF is scoped strictly to its course');
+assert(canUserDeleteLmsDoc(teachingStaff, uploadedSyllabus), 'Teaching staff can delete their own uploaded PDF');
+assert(canUserDeleteLmsDoc(gmUser, uploadedSyllabus), 'Manager can delete any uploaded PDF');
+assert(canUserDeleteLmsDoc(adminUser, uploadedSyllabus), 'Admin can delete any uploaded PDF');
+assert(!canUserDeleteLmsDoc(studentUser, uploadedSyllabus), 'Student CANNOT delete LMS PDF');
+assert(!canUserDeleteLmsDoc(telecallerOnly, uploadedSyllabus), 'Telecaller-only staff CANNOT delete LMS PDF');
+assert(dbService.deleteLmsDocument(uploadedSyllabus.id), 'deleteLmsDocument removes PDF record cleanly');
+assert(dbService.getLmsDocuments(crsA.id, 'syllabus').length === 0, 'Deleted PDF no longer returned for course');
+assert(stripPdfPayload({ ...uploadedSyllabus, pdfData: 'data:application/pdf;base64,abc' }).pdfData === undefined, 'stripPdfPayload removes pdfData field');
 
 console.log('\n========================================================');
 console.log(`WORKFLOW TEST RESULTS: ${passCount} PASSED, ${failCount} FAILED`);

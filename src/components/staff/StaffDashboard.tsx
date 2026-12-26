@@ -300,8 +300,12 @@ export const StaffDashboard: React.FC = () => {
           currentUserName={currentUser.name}
         />
       ) : activeStaffTab === 'lms' ? (
-        /* LMS Curriculum & Study Materials */
-        <LMSManager />
+        /* LMS Curriculum & Study Materials (Teaching staff can upload PDFs) */
+        <LMSManager
+          viewerRole="staff"
+          currentUser={currentUser}
+          branchId={currentUser.branchId}
+        />
       ) : activeStaffTab === 'notices' ? (
         /* Campus Notices & Circulars */
         <NoticeBoardManager 

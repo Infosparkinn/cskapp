@@ -2575,7 +2575,11 @@ export const ManagerDashboard: React.FC = () => {
 
       {/* LMS CURRICULUM TAB */}
       {activeTab === 'lms' && (
-        <LMSManager />
+        <LMSManager
+          viewerRole={activeRole}
+          currentUser={currentUser}
+          branchId={scopedBranch}
+        />
       )}
 
       {/* NOTICE BOARD TAB */}
