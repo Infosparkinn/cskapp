@@ -26,6 +26,8 @@ import {
   Info
 } from 'lucide-react';
 import logoImg from '../../assets/logo.png';
+import { getBrandForLoggedInUser } from '../../services/brandPortal';
+import { getBrandLogoSrc, getBrandLogoFallback } from './brandLogos';
 
 export const Navbar: React.FC<{ onOpenCloudModal?: () => void }> = ({ onOpenCloudModal }) => {
   const { 
@@ -89,42 +91,75 @@ export const Navbar: React.FC<{ onOpenCloudModal?: () => void }> = ({ onOpenClou
     ? 'All 4 Branches' 
     : (currentBranchDetails?.shortCode || currentBranchDetails?.location || currentBranch);
 
+  const studentBrand = getBrandForLoggedInUser(role, currentUser?.branchId);
+  const studentBranchObj = studentBrand?.branches.find(b => b.id === currentUser?.branchId) || studentBrand?.branches[0];
+
   return (
     <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-xs">
       <div className="max-w-7xl mx-auto px-2.5 sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-1.5 sm:gap-3">
         {/* Brand Crest & Title */}
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden shadow-md shadow-slate-900/20 shrink-0 border border-slate-200/80 bg-slate-900 flex items-center justify-center">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl overflow-hidden shadow-md shadow-slate-900/20 shrink-0 border border-slate-200/80 bg-[#091428] flex items-center justify-center">
             <img 
-              src={logoImg} 
-              alt="CSK Academy Logo" 
+              src={studentBrand ? getBrandLogoSrc(studentBrand.id) : logoImg} 
+              alt={studentBrand ? `${studentBrand.name} Logo` : 'CSK Academy Logo'} 
               className="w-full h-full object-cover"
-              onError={(e) => { (e.currentTarget as HTMLImageElement).src = './logo.png'; }}
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).src = studentBrand
+                  ? getBrandLogoFallback(studentBrand.id)
+                  : './logo.png';
+              }}
             />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-1 sm:gap-1.5 leading-none">
-              <span className="font-black text-slate-900 text-xs sm:text-sm tracking-tight truncate">
-                CSK Academy
-              </span>
-              <span className="text-slate-300 font-light hidden xs:inline">/</span>
-              <span className="font-semibold text-blue-700 text-[11px] sm:text-xs truncate hidden xs:inline">
-                InfoSpark
-              </span>
+          {studentBrand ? (
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 leading-none">
+                <span className="font-black text-slate-900 text-xs sm:text-sm tracking-tight truncate">
+                  {studentBrand.name}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 mt-1 text-[10px] text-slate-500 leading-none">
+                <MapPin className={`w-2.5 h-2.5 shrink-0 ${studentBrand.id === 'infospark' ? 'text-cyan-600' : 'text-amber-600'}`} />
+                <span className="truncate font-medium text-slate-600">
+                  {studentBranchObj?.location || studentBrand.city}
+                </span>
+              </div>
             </div>
-            <div className="flex items-center gap-1 mt-1 text-[10px] text-slate-500 leading-none">
-              <MapPin className="w-2.5 h-2.5 text-rose-500 shrink-0" />
-              <span className="truncate font-medium text-slate-600">Salem, TN</span>
-              <span className="hidden md:inline-flex items-center gap-0.5 text-[9px] text-amber-800 bg-amber-50 px-1.5 py-0.2 rounded-full border border-amber-200 font-semibold ml-1">
-                <Flame className="w-2.5 h-2.5 text-amber-500" /> Spark Cloud
-              </span>
+          ) : (
+            <div className="min-w-0">
+              <div className="flex items-center gap-1 sm:gap-1.5 leading-none">
+                <span className="font-black text-slate-900 text-xs sm:text-sm tracking-tight truncate">
+                  CSK Academy
+                </span>
+                <span className="text-slate-300 font-light hidden xs:inline">/</span>
+                <span className="font-semibold text-blue-700 text-[11px] sm:text-xs truncate hidden xs:inline">
+                  InfoSpark
+                </span>
+              </div>
+              <div className="flex items-center gap-1 mt-1 text-[10px] text-slate-500 leading-none">
+                <MapPin className="w-2.5 h-2.5 text-rose-500 shrink-0" />
+                <span className="truncate font-medium text-slate-600">Salem, TN</span>
+                <span className="hidden md:inline-flex items-center gap-0.5 text-[9px] text-amber-800 bg-amber-50 px-1.5 py-0.2 rounded-full border border-amber-200 font-semibold ml-1">
+                  <Flame className="w-2.5 h-2.5 text-amber-500" /> Spark Cloud
+                </span>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Right Actions: Branch Switcher + User Profile + Cloud */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-          {/* Branch Filter Dropdown Pill */}
+          {/* Branch Filter Dropdown Pill (Hidden for students; shows static campus badge) */}
+          {studentBrand ? (
+            <div className={`hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold border ${
+              studentBrand.id === 'infospark'
+                ? 'bg-cyan-50 text-cyan-900 border-cyan-200'
+                : 'bg-amber-50 text-amber-900 border-amber-200'
+            }`}>
+              <Building2 className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate max-w-[160px]">{studentBranchObj?.shortCode || studentBrand.shortName}</span>
+            </div>
+          ) : (
           <div className="relative">
             <button
               onClick={() => {
@@ -213,6 +248,7 @@ export const Navbar: React.FC<{ onOpenCloudModal?: () => void }> = ({ onOpenClou
               </>
             )}
           </div>
+          )}
 
           {/* Push Notification Bell & Circulars Dropdown */}
           <div className="relative">

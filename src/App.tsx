@@ -11,6 +11,7 @@ import { StaffDashboard } from './components/staff/StaffDashboard';
 import { StudentDashboard } from './components/student/StudentDashboard';
 import { AdmissionOfficerDashboard } from './components/admission/AdmissionOfficerDashboard';
 import { dbService } from './services/db';
+import { readCurrentPortalContext, getBrandMeta, getBrandForLoggedInUser } from './services/brandPortal';
 import { runEndOfDayScreenshotAutoScan } from './services/callLogAutoProcessor';
 
 export const App: React.FC = () => {
@@ -48,6 +49,45 @@ export const App: React.FC = () => {
       clearInterval(eodTimer);
     };
   }, [role]);
+
+  // Dynamically update document title & favicon based on Student Institute or dedicated Student Portal URL
+  useEffect(() => {
+    const applyBrandingMeta = () => {
+      let targetTitle = 'CSK Academy & InfoSpark Innovation - Salem';
+      let targetIcon = './logo.png';
+
+      if (currentUser?.role === 'student') {
+        const studentBrand = getBrandForLoggedInUser(currentUser.role, currentUser.branchId);
+        if (studentBrand) {
+          targetTitle = studentBrand.portalTitle;
+          targetIcon = studentBrand.logoFallbackPath;
+        }
+      } else {
+        const ctx = readCurrentPortalContext();
+        if (ctx.isStudentPortal && ctx.brand) {
+          const meta = getBrandMeta(ctx.brand, ctx.branchId);
+          targetTitle = meta.portalTitle;
+          targetIcon = meta.logoFallbackPath;
+        } else if (ctx.isStudentPortal) {
+          targetTitle = 'Student Login Portal — CSK Academy & InfoSpark';
+        }
+      }
+
+      document.title = targetTitle;
+      const iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      if (iconLink) iconLink.href = targetIcon;
+      const appleLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+      if (appleLink) appleLink.href = targetIcon;
+    };
+
+    applyBrandingMeta();
+    window.addEventListener('hashchange', applyBrandingMeta);
+    window.addEventListener('popstate', applyBrandingMeta);
+    return () => {
+      window.removeEventListener('hashchange', applyBrandingMeta);
+      window.removeEventListener('popstate', applyBrandingMeta);
+    };
+  }, [currentUser?.id, currentUser?.role, currentUser?.branchId]);
 
   if (!currentUser) {
     return <LoginScreen />;

@@ -3,21 +3,27 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CSK Academy & InfoSpark</title>
+    <title>CSK Academy & InfoSpark Student Portal</title>
     <script type="text/javascript">
-      // GitHub Pages SPA redirect
+      // GitHub Pages SPA redirect preserving dedicated Student Portal URLs
       var l = window.location;
-      var path = l.pathname;
-      if (!path.startsWith('/cskapp')) {
-        window.location.replace('/cskapp/');
+      var path = (l.pathname || '').toLowerCase();
+      var search = l.search || '';
+      var hash = l.hash || '';
+      if (path.indexOf('/student/infospark') !== -1 || path.indexOf('/infospark') !== -1) {
+        window.location.replace('/cskapp/?portal=student&brand=infospark' + hash);
+      } else if (path.indexOf('/student/csk') !== -1 || path.indexOf('/csk-student') !== -1) {
+        window.location.replace('/cskapp/?portal=student&brand=csk' + hash);
+      } else if (path.indexOf('/student') !== -1) {
+        window.location.replace('/cskapp/?portal=student' + hash);
       } else {
-        window.location.replace('/cskapp/');
+        window.location.replace('/cskapp/' + search + hash);
       }
     </script>
   </head>
   <body style="font-family: sans-serif; background: #091428; color: #fff; display: flex; align-items: center; justify-content: center; height: 100vh; margin: 0;">
     <div style="text-align: center;">
-      <h2 style="color: #60a5fa;">Redirecting to CSK Academy...</h2>
+      <h2 style="color: #60a5fa;">Redirecting to Student Portal...</h2>
       <p style="color: #94a3b8;">Please wait a moment...</p>
       <a href="/cskapp/" style="color: #38bdf8; text-decoration: underline;">Click here if not redirected</a>
     </div>

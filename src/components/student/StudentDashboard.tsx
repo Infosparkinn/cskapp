@@ -17,9 +17,12 @@ import {
   FileText,
   Plus,
   Layers,
-  Bell
+  Bell,
+  MapPin
 } from 'lucide-react';
-import { dbService, getTodayDate, getCurrentTime } from '../../services/db';
+import { dbService, getTodayDate, getCurrentTime, BRANCHES } from '../../services/db';
+import { getBrandFromBranchId, getBrandMeta } from '../../services/brandPortal';
+import { getBrandLogoSrc, getBrandLogoFallback } from '../common/brandLogos';
 import type { StudentAttendance } from '../../types';
 
 export const StudentDashboard: React.FC = () => {
@@ -82,28 +85,59 @@ export const StudentDashboard: React.FC = () => {
     setTimeout(() => setMarkedSuccess(null), 3000);
   };
 
+  const studentBrandId = getBrandFromBranchId(currentUser.branchId);
+  const studentBrand = getBrandMeta(studentBrandId, currentUser.branchId);
+  const studentBranch = BRANCHES.find(b => b.id === currentUser.branchId) || studentBrand.branches[0];
+  const isInfoSpark = studentBrand.id === 'infospark';
+
   return (
     <div className="space-y-6 pb-20">
-      {/* Student Profile & Details Header */}
-      <div className="bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-600 rounded-3xl p-5 sm:p-6 text-white shadow-xl shadow-blue-600/10 relative overflow-hidden">
+      {/* Student Profile & Branded Institute Header */}
+      <div className={`rounded-3xl p-5 sm:p-6 text-white shadow-xl relative overflow-hidden ${
+        isInfoSpark
+          ? 'bg-gradient-to-r from-[#091428] via-cyan-950 to-sky-900 shadow-cyan-900/20'
+          : 'bg-gradient-to-r from-[#091428] via-blue-950 to-indigo-900 shadow-blue-900/20'
+      }`}>
         <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
-          <div className="flex items-center gap-4">
-            <div className="w-16 h-16 rounded-2xl bg-white/20 backdrop-blur-md border border-white/30 flex items-center justify-center text-white text-2xl font-black shadow-inner">
-              {currentUser.name.charAt(0)}
+          <div className="flex items-start gap-4">
+            <div className={`w-16 h-16 sm:w-18 sm:h-18 rounded-2xl overflow-hidden shrink-0 border-2 bg-[#091428] p-0.5 shadow-lg ${
+              isInfoSpark ? 'border-cyan-400/50' : 'border-amber-400/50'
+            }`}>
+              <img
+                src={getBrandLogoSrc(studentBrand.id)}
+                alt={`${studentBrand.name} Logo`}
+                className="w-full h-full object-cover rounded-xl"
+                onError={(e) => { (e.currentTarget as HTMLImageElement).src = getBrandLogoFallback(studentBrand.id); }}
+              />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight">{currentUser.name}</h2>
-                <span className="bg-sky-200 text-sky-900 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full border ${
+                  isInfoSpark
+                    ? 'bg-cyan-500/25 text-cyan-200 border-cyan-400/40'
+                    : 'bg-amber-500/25 text-amber-200 border-amber-400/40'
+                }`}>
+                  {studentBrand.name}
+                </span>
+                <span className="bg-white/15 text-white text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full">
                   Student Portal
                 </span>
-                <span className="bg-amber-300 text-amber-950 text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full">
-                  {currentUser.branchName || 'Salem Branch'}
-                </span>
               </div>
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight mt-1">{currentUser.name}</h2>
               <p className="text-blue-100 text-xs sm:text-sm font-medium mt-0.5">
-                {currentUser.courseName || 'Web Development & Modern Technologies'}
+                {currentUser.courseName || 'Registered Course'}
               </p>
+              {studentBranch && (
+                <div className="mt-2 p-2 rounded-xl bg-white/10 border border-white/15 text-[11px] text-white/90 space-y-0.5">
+                  <p className="font-bold flex items-center gap-1.5">
+                    <MapPin className={`w-3.5 h-3.5 shrink-0 ${isInfoSpark ? 'text-cyan-300' : 'text-amber-300'}`} />
+                    <span>{studentBranch.fullName}</span>
+                  </p>
+                  <p className="text-[10px] text-white/75 pl-5">
+                    {studentBranch.address} • {studentBranch.phone}
+                  </p>
+                </div>
+              )}
               <div className="flex flex-wrap items-center gap-3 mt-2 text-xs text-blue-100">
                 <span className="flex items-center gap-1">
                   <Phone className="w-3.5 h-3.5" /> {currentUser.phone}

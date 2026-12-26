@@ -22,9 +22,12 @@ import {
   Check,
   Banknote,
   QrCode,
-  Smartphone
+  Smartphone,
+  Copy,
+  ExternalLink
 } from 'lucide-react';
 import { dbService, getTodayDate, BRANCHES, downloadCSV } from '../../services/db';
+import { getStudentPortalUrls } from '../../services/brandPortal';
 import type { UserProfile, StudentAttendance, Course, BranchId, PaymentMode, FeePaymentRecord } from '../../types';
 
 export const StudentManager: React.FC<{ initialBranch?: BranchId | 'all' }> = ({ initialBranch = 'all' }) => {
@@ -34,6 +37,14 @@ export const StudentManager: React.FC<{ initialBranch?: BranchId | 'all' }> = ({
   const [courseFilter, setCourseFilter] = useState<string>('all');
   const [selectedStudent, setSelectedStudent] = useState<UserProfile | null>(null);
   const [dbVersion, setDbVersion] = useState(0);
+  const [copiedPortal, setCopiedPortal] = useState<'csk' | 'infospark' | null>(null);
+  const studentPortalUrls = getStudentPortalUrls();
+
+  const copyPortalUrl = (brand: 'csk' | 'infospark', url: string) => {
+    navigator.clipboard?.writeText(url).catch(() => {});
+    setCopiedPortal(brand);
+    setTimeout(() => setCopiedPortal(null), 2000);
+  };
 
   // Sync branch filter when parent active branch changes
   useEffect(() => {
@@ -286,6 +297,61 @@ export const StudentManager: React.FC<{ initialBranch?: BranchId | 'all' }> = ({
 
   return (
     <div className="space-y-4">
+      {/* Shareable Dedicated Student Login URLs */}
+      <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-4 rounded-3xl border border-slate-800 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div>
+          <p className="text-[10px] uppercase font-black tracking-wider text-sky-300">
+            Dedicated Student Login URLs
+          </p>
+          <p className="text-xs text-slate-300 mt-0.5">
+            Share the matching link — each URL automatically shows the right institute logo &amp; Salem campus address.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="flex items-center gap-1.5 bg-amber-500/15 border border-amber-400/30 rounded-xl px-2.5 py-1.5">
+            <span className="font-bold text-amber-300 text-[11px]">CSK Academy:</span>
+            <button
+              type="button"
+              onClick={() => copyPortalUrl('csk', studentPortalUrls.csk)}
+              className="px-2 py-1 bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-lg font-extrabold text-[10px] flex items-center gap-1 cursor-pointer"
+            >
+              {copiedPortal === 'csk' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              {copiedPortal === 'csk' ? 'Copied!' : 'Copy URL'}
+            </button>
+            <a
+              href={studentPortalUrls.csk}
+              target="_blank"
+              rel="noreferrer"
+              className="p-1 text-amber-200 hover:text-white"
+              title="Open CSK Academy Student Login"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+
+          <div className="flex items-center gap-1.5 bg-cyan-500/15 border border-cyan-400/30 rounded-xl px-2.5 py-1.5">
+            <span className="font-bold text-cyan-300 text-[11px]">InfoSpark:</span>
+            <button
+              type="button"
+              onClick={() => copyPortalUrl('infospark', studentPortalUrls.infospark)}
+              className="px-2 py-1 bg-cyan-500 hover:bg-cyan-400 text-slate-950 rounded-lg font-extrabold text-[10px] flex items-center gap-1 cursor-pointer"
+            >
+              {copiedPortal === 'infospark' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+              {copiedPortal === 'infospark' ? 'Copied!' : 'Copy URL'}
+            </button>
+            <a
+              href={studentPortalUrls.infospark}
+              target="_blank"
+              rel="noreferrer"
+              className="p-1 text-cyan-200 hover:text-white"
+              title="Open InfoSpark Student Login"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
+        </div>
+      </div>
+
       {/* Search and Filters Bar with Salem Branch Filter */}
       <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-xs flex flex-col lg:flex-row items-center justify-between gap-3">
         {/* Search Input */}

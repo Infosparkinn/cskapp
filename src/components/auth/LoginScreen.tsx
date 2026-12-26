@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { 
   Lock, 
@@ -19,20 +19,60 @@ import {
   Mail,
   BookOpen,
   Sparkles,
-  AlertCircle
+  AlertCircle,
+  ExternalLink
 } from 'lucide-react';
 import { dbService, BRANCHES } from '../../services/db';
+import {
+  readCurrentPortalContext,
+  getBrandMeta,
+  getStudentPortalUrls,
+  buildMainLoginUrl,
+  type InstituteBrand
+} from '../../services/brandPortal';
+import { getBrandLogoSrc, getBrandLogoFallback } from '../common/brandLogos';
 import type { BranchId } from '../../types';
 import logoImg from '../../assets/logo.png';
 
 export const LoginScreen: React.FC = () => {
   const { login } = useAuth();
+  const [portalCtx, setPortalCtx] = useState(() => readCurrentPortalContext());
+  const [selectedStudentBrand, setSelectedStudentBrand] = useState<InstituteBrand>(
+    () => readCurrentPortalContext().brand || 'csk'
+  );
+
+  useEffect(() => {
+    const syncPortal = () => {
+      const next = readCurrentPortalContext();
+      setPortalCtx(next);
+      if (next.brand) setSelectedStudentBrand(next.brand);
+    };
+    window.addEventListener('hashchange', syncPortal);
+    window.addEventListener('popstate', syncPortal);
+    return () => {
+      window.removeEventListener('hashchange', syncPortal);
+      window.removeEventListener('popstate', syncPortal);
+    };
+  }, []);
+
+  const isStudentPortal = portalCtx.isStudentPortal;
+  const activeBrand: InstituteBrand = portalCtx.brand || selectedStudentBrand;
+  const brandMeta = isStudentPortal ? getBrandMeta(activeBrand, portalCtx.branchId) : null;
+  const availableRegBranches = brandMeta ? brandMeta.branches : BRANCHES;
+  const portalUrls = getStudentPortalUrls(
+    typeof window !== 'undefined' && !window.location.origin.includes('localhost')
+      ? `${window.location.origin}${window.location.pathname}`
+      : undefined
+  );
+  const mainLoginUrl = buildMainLoginUrl();
   
   // Active main tab: 'login' or 'register'
   const [activeMainTab, setActiveMainTab] = useState<'login' | 'register'>('login');
   
   // Register sub-option: 'change_password' or 'new_account'
-  const [registerMode, setRegisterMode] = useState<'change_password' | 'new_account'>('change_password');
+  const [registerMode, setRegisterMode] = useState<'change_password' | 'new_account'>(
+    isStudentPortal ? 'new_account' : 'change_password'
+  );
 
   // Login form state
   const [identifier, setIdentifier] = useState('');
@@ -56,7 +96,9 @@ export const LoginScreen: React.FC = () => {
   const [regName, setRegName] = useState('');
   const [regEmail, setRegEmail] = useState('');
   const [regPhone, setRegPhone] = useState('');
-  const [regBranch, setRegBranch] = useState<BranchId>('dadagapatty');
+  const [regBranch, setRegBranch] = useState<BranchId>(
+    portalCtx.branchId || brandMeta?.defaultBranchId || 'dadagapatty'
+  );
   const [regCourse, setRegCourse] = useState('Artificial Intelligence & Deep Learning (AI)');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
@@ -64,6 +106,16 @@ export const LoginScreen: React.FC = () => {
   const [regError, setRegError] = useState<string | null>(null);
   const [regSuccess, setRegSuccess] = useState<string | null>(null);
   const [isSubmittingReg, setIsSubmittingReg] = useState(false);
+
+  // Keep registration branch aligned with brand when switching portal brand
+  useEffect(() => {
+    if (isStudentPortal && brandMeta) {
+      if (!brandMeta.branchIds.includes(regBranch)) {
+        setRegBranch(brandMeta.defaultBranchId);
+      }
+      setRegisterMode('new_account');
+    }
+  }, [isStudentPortal, activeBrand]);
 
   const courses = dbService.getCourses(regBranch);
 
@@ -83,10 +135,33 @@ export const LoginScreen: React.FC = () => {
 
     setIsLoggingIn(true);
     setTimeout(() => {
+      // On dedicated Student Portal URL, ensure only student accounts sign in here
+      if (isStudentPortal) {
+        const cleanId = identifier.trim().toLowerCase();
+        const candidate = dbService.getUsers().find(u =>
+          (u.email && u.email.toLowerCase() === cleanId) ||
+          (u.username && u.username.toLowerCase() === cleanId) ||
+          (u.id && u.id.toLowerCase() === cleanId) ||
+          (u.phone && u.phone.trim() === cleanId) ||
+          (u.staffId && u.staffId.toLowerCase() === cleanId) ||
+          (u.studentId && u.studentId.toLowerCase() === cleanId) ||
+          (u.managerId && u.managerId.toLowerCase() === cleanId)
+        );
+        if (candidate && candidate.role !== 'student') {
+          setIsLoggingIn(false);
+          setLoginError('This URL is for Students only. Staff, Managers, and Admins should sign in using the Main Login link below.');
+          return;
+        }
+      }
+
       const success = login(identifier.trim(), password.trim());
       setIsLoggingIn(false);
       if (!success) {
-        setLoginError('Invalid username or password. Please check your credentials or use Change Password in the Register tab.');
+        setLoginError(
+          isStudentPortal
+            ? 'Invalid Student ID/username or password. Please check with your campus office or use Change Password.'
+            : 'Invalid username or password. Please check your credentials or use Change Password in the Register tab.'
+        );
       }
     }, 300);
   };
@@ -201,7 +276,84 @@ export const LoginScreen: React.FC = () => {
       <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px] bg-sky-500/5 rounded-full blur-3xl pointer-events-none"></div>
 
       <div className="w-full max-w-md relative z-10 space-y-5">
-        {/* App Logo & Header */}
+        {/* Generic Student Portal Institute Switcher (only if ?portal=student has no brand param) */}
+        {isStudentPortal && !portalCtx.brand && (
+          <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-900/90 border border-slate-700 rounded-2xl">
+            <button
+              type="button"
+              onClick={() => setSelectedStudentBrand('csk')}
+              className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeBrand === 'csk'
+                  ? 'bg-amber-500 text-slate-950 shadow-md'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              CSK Academy
+            </button>
+            <button
+              type="button"
+              onClick={() => setSelectedStudentBrand('infospark')}
+              className={`py-2 px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeBrand === 'infospark'
+                  ? 'bg-cyan-500 text-slate-950 shadow-md'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              InfoSpark Innovation
+            </button>
+          </div>
+        )}
+
+        {/* App Logo & Header — Brand-specific for Student Portal URLs */}
+        {isStudentPortal && brandMeta ? (
+          <div className="text-center space-y-2.5">
+            <div className={`inline-flex items-center justify-center w-22 h-22 sm:w-24 sm:h-24 rounded-3xl overflow-hidden shadow-2xl border-2 mb-1 bg-[#091428] p-1 ring-4 ${
+              activeBrand === 'infospark'
+                ? 'border-cyan-400/50 shadow-cyan-500/25 ring-cyan-500/15'
+                : 'border-amber-400/50 shadow-amber-500/25 ring-amber-500/15'
+            }`}>
+              <img
+                src={getBrandLogoSrc(activeBrand)}
+                alt={`${brandMeta.name} Logo`}
+                className="w-full h-full object-cover rounded-2xl"
+                onError={(e) => { (e.currentTarget as HTMLImageElement).src = getBrandLogoFallback(activeBrand); }}
+              />
+            </div>
+
+            <div>
+              <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border mb-1.5 ${
+                activeBrand === 'infospark'
+                  ? 'bg-cyan-500/15 text-cyan-300 border-cyan-400/30'
+                  : 'bg-amber-500/15 text-amber-300 border-amber-400/30'
+              }`}>
+                <GraduationCap className="w-3 h-3" /> Student Portal
+              </span>
+              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white leading-tight">
+                {brandMeta.name}
+              </h1>
+              <p className={`text-xs font-semibold mt-0.5 ${
+                activeBrand === 'infospark' ? 'text-cyan-300' : 'text-amber-300'
+              }`}>
+                {brandMeta.subtitle}
+              </p>
+            </div>
+
+            {/* Institute Address Card(s) */}
+            <div className="bg-slate-900/80 border border-slate-700/80 rounded-2xl p-3 text-left space-y-1.5">
+              {brandMeta.branches.map(b => (
+                <div key={b.id} className="flex items-start gap-2 text-[11px]">
+                  <MapPin className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                    activeBrand === 'infospark' ? 'text-cyan-400' : 'text-amber-400'
+                  }`} />
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-100 leading-tight">{b.location}</p>
+                    <p className="text-[10px] text-slate-400 leading-snug">{b.address} • {b.phone}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
         <div className="text-center space-y-2">
           <div className="inline-flex items-center justify-center w-20 h-20 sm:w-22 sm:h-22 rounded-3xl overflow-hidden shadow-2xl shadow-blue-500/25 border-2 border-white/20 mb-1 bg-[#091428] p-1 ring-4 ring-blue-500/10">
             <img 
@@ -241,6 +393,7 @@ export const LoginScreen: React.FC = () => {
             </span>
           </div>
         </div>
+        )}
 
         {/* Main Card */}
         <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-3xl p-5 sm:p-6 shadow-2xl space-y-4 ring-1 ring-white/10">
@@ -290,10 +443,12 @@ export const LoginScreen: React.FC = () => {
             <div className="space-y-4 animate-in fade-in duration-150">
               <div className="text-center">
                 <h2 className="text-sm font-bold text-white tracking-wide">
-                  Sign In to Dashboard
+                  {isStudentPortal && brandMeta ? `${brandMeta.shortName} Student Login` : 'Sign In to Dashboard'}
                 </h2>
                 <p className="text-[11px] text-slate-400 mt-0.5">
-                  Enter your username/email and password
+                  {isStudentPortal
+                    ? 'Enter your Student ID, username, email, or phone and password'
+                    : 'Enter your username/email and password'}
                 </p>
               </div>
 
@@ -301,7 +456,7 @@ export const LoginScreen: React.FC = () => {
                 {/* Username / Email */}
                 <div className="space-y-1">
                   <label className="block text-xs font-semibold text-slate-300">
-                    Username, Email, or ID
+                    {isStudentPortal ? 'Student ID, Username, Email, or Phone' : 'Username, Email, or ID'}
                   </label>
                   <div className="relative">
                     <div className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none">
@@ -309,7 +464,7 @@ export const LoginScreen: React.FC = () => {
                     </div>
                     <input
                       type="text"
-                      placeholder="e.g. admin, manager, staff, student"
+                      placeholder={isStudentPortal ? 'e.g. STU-2026-001, student, email' : 'e.g. admin, manager, staff, student'}
                       value={identifier}
                       onChange={e => {
                         setIdentifier(e.target.value);
@@ -706,7 +861,7 @@ export const LoginScreen: React.FC = () => {
                           onChange={e => setRegBranch(e.target.value as BranchId)}
                           className="w-full px-2.5 py-2 text-xs bg-slate-950/70 border border-slate-700/80 rounded-xl focus:ring-2 focus:ring-teal-500 outline-hidden text-white"
                         >
-                          {BRANCHES.map(b => (
+                          {availableRegBranches.map(b => (
                             <option key={b.id} value={b.id}>
                               {b.location} ({b.shortCode})
                             </option>
@@ -817,10 +972,51 @@ export const LoginScreen: React.FC = () => {
           )}
         </div>
 
-        {/* Footer */}
-        <p className="text-center text-[11px] text-slate-500">
-          CSK Academy & InfoSpark Innovation Pvt Ltd • Salem, Tamil Nadu
-        </p>
+        {/* Portal Switcher Links & Footer */}
+        {isStudentPortal && brandMeta ? (
+          <div className="text-center space-y-2">
+            <div className="flex flex-wrap items-center justify-center gap-3 text-[11px]">
+              <a
+                href={activeBrand === 'infospark' ? portalUrls.csk : portalUrls.infospark}
+                className="text-sky-400 hover:text-sky-300 font-semibold underline inline-flex items-center gap-1"
+              >
+                {activeBrand === 'infospark' ? 'CSK Academy Student Portal' : 'InfoSpark Student Portal'}
+                <ExternalLink className="w-3 h-3" />
+              </a>
+              <span className="text-slate-600">•</span>
+              <a
+                href={mainLoginUrl}
+                className="text-slate-400 hover:text-slate-200 font-medium underline"
+              >
+                Staff / Admin Login →
+              </a>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              {brandMeta.name} • {brandMeta.city}
+            </p>
+          </div>
+        ) : (
+          <div className="text-center space-y-2">
+            <div className="flex flex-wrap items-center justify-center gap-2 text-[10px]">
+              <span className="text-slate-500 font-semibold">Student Login Links:</span>
+              <a
+                href={portalUrls.csk}
+                className="px-2.5 py-1 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30 font-bold hover:bg-amber-500/25 transition-colors"
+              >
+                CSK Academy Students
+              </a>
+              <a
+                href={portalUrls.infospark}
+                className="px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-400/30 font-bold hover:bg-cyan-500/25 transition-colors"
+              >
+                InfoSpark Students
+              </a>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              CSK Academy &amp; InfoSpark Innovation Pvt Ltd • Salem, Tamil Nadu
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

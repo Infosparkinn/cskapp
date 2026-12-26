@@ -32,6 +32,13 @@ import {
   stripPdfPayload,
   MAX_DIRECT_PDF_BYTES
 } from './src/services/lmsPdfStorage.js';
+import {
+  getPortalContextFromLocation,
+  getBrandFromBranchId,
+  getBrandMeta,
+  getStudentPortalUrls,
+  getBrandForLoggedInUser
+} from './src/services/brandPortal.js';
 
 console.log('========================================================');
 console.log('CSK ACADEMY & INFOSPARK ERP - END-TO-END WORKFLOW VERIFIER');
@@ -578,6 +585,43 @@ assert(!canUserDeleteLmsDoc(telecallerOnly, uploadedSyllabus), 'Telecaller-only 
 assert(dbService.deleteLmsDocument(uploadedSyllabus.id), 'deleteLmsDocument removes PDF record cleanly');
 assert(dbService.getLmsDocuments(crsA.id, 'syllabus').length === 0, 'Deleted PDF no longer returned for course');
 assert(stripPdfPayload({ ...uploadedSyllabus, pdfData: 'data:application/pdf;base64,abc' }).pdfData === undefined, 'stripPdfPayload removes pdfData field');
+
+// STAGE 10: SEPARATE STUDENT LOGIN URLs & INSTITUTE BRANDING
+console.log('\n--- STAGE 10: STUDENT PORTAL URLs & INSTITUTE BRANDING ---');
+const ctxCskQuery = getPortalContextFromLocation('/cskapp/', '?portal=student&brand=csk', '');
+assert(ctxCskQuery.isStudentPortal && ctxCskQuery.brand === 'csk', 'Detects CSK Student Portal from ?portal=student&brand=csk');
+
+const ctxInfoQuery = getPortalContextFromLocation('/cskapp/', '?portal=student&brand=infospark', '');
+assert(ctxInfoQuery.isStudentPortal && ctxInfoQuery.brand === 'infospark' && ctxInfoQuery.branchId === 'new_bus_stand', 'Detects InfoSpark Student Portal from ?portal=student&brand=infospark');
+
+const ctxInfoHash = getPortalContextFromLocation('/cskapp/', '', '#/student/infospark');
+assert(ctxInfoHash.isStudentPortal && ctxInfoHash.brand === 'infospark', 'Detects InfoSpark Student Portal from #/student/infospark');
+
+const ctxCskPath = getPortalContextFromLocation('/cskapp/student/csk', '', '');
+assert(ctxCskPath.isStudentPortal && ctxCskPath.brand === 'csk', 'Detects CSK Student Portal from /cskapp/student/csk');
+
+const ctxBranch = getPortalContextFromLocation('/cskapp/', '?portal=student&branch=kondalampatty', '');
+assert(ctxBranch.isStudentPortal && ctxBranch.brand === 'csk' && ctxBranch.branchId === 'kondalampatty', 'Resolves branch param to CSK Academy Kondalampatty');
+
+const ctxMain = getPortalContextFromLocation('/cskapp/', '', '');
+assert(!ctxMain.isStudentPortal && ctxMain.brand === null, 'Main login URL is not locked to Student Portal');
+
+assert(getBrandFromBranchId('dadagapatty') === 'csk', 'Dadagapatty maps to CSK Academy');
+assert(getBrandFromBranchId('kondalampatty') === 'csk', 'Kondalampatty maps to CSK Academy');
+assert(getBrandFromBranchId('ammapet') === 'csk', 'Ammapet maps to CSK Academy');
+assert(getBrandFromBranchId('new_bus_stand') === 'infospark', 'New Bus Stand maps to InfoSpark Innovation Pvt Ltd');
+
+const cskMeta = getBrandMeta('csk');
+const infoMeta = getBrandMeta('infospark');
+assert(cskMeta.branches.length === 3 && cskMeta.headOfficeAddress.includes('Dadagapatty'), 'CSK meta has 3 Salem CSK campuses & address');
+assert(infoMeta.branches.length === 1 && infoMeta.headOfficeAddress.includes('New Bus Stand'), 'InfoSpark meta has New Bus Stand address');
+assert(getBrandForLoggedInUser('student', 'new_bus_stand')?.id === 'infospark', 'Logged-in InfoSpark student receives InfoSpark branding');
+assert(getBrandForLoggedInUser('student', 'dadagapatty')?.id === 'csk', 'Logged-in CSK student receives CSK branding');
+assert(getBrandForLoggedInUser('admin', 'new_bus_stand') === null, 'Non-student roles keep unified Admin branding');
+
+const urls = getStudentPortalUrls();
+assert(urls.csk === 'https://infosparkinn.github.io/cskapp/?portal=student&brand=csk', 'Generates exact CSK student URL');
+assert(urls.infospark === 'https://infosparkinn.github.io/cskapp/?portal=student&brand=infospark', 'Generates exact InfoSpark student URL');
 
 console.log('\n========================================================');
 console.log(`WORKFLOW TEST RESULTS: ${passCount} PASSED, ${failCount} FAILED`);
