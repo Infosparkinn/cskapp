@@ -16,7 +16,7 @@ global.window = {
   dispatchEvent: () => {}
 };
 
-import { dbService, getTodayDate, getAvailableMonths, BRANCHES, formatCallDuration, parseDurationTextToSeconds } from './src/services/db.js';
+import { dbService, getTodayDate, getAvailableMonths, BRANCHES, formatCallDuration, parseDurationTextToSeconds, computeTeachingSummary } from './src/services/db.js';
 import { parseDialerScreenshotText } from './src/services/callLogOcr.js';
 import { noticeMatchesUser, getUnreadNotices, markNoticeRead } from './src/services/noticeNotifications.js';
 import {
@@ -725,6 +725,24 @@ assert(
   savedMgrReport?.totalTeachingSummary === 'MERN-8' &&
   savedMgrReport?.otherWorkItems?.[0]?.workType === 'College Visit',
   'Manager daily report stores course-wise teaching and Other Work (College Visit)'
+);
+
+// STAGE 13: FULL BASIC-TO-ADVANCE COURSE CATALOG
+console.log('\n--- STAGE 13: BASIC-TO-ADVANCE COURSE CATALOG ---');
+const allCoursesCatalog = dbService.getCourses();
+assert(allCoursesCatalog.length >= 22, `Full course catalog loaded (expected >= 22, got ${allCoursesCatalog.length})`);
+['Python Programming (Basic to Advance)', 'Java Programming (Core to Advance)', 'C Programming (Basic to Advance)', 'C++ Programming & OOP (Basic to Advance)', 'Data Structures & Algorithms (Basic to Advance)', 'Web Design & Frontend (Basic to Advance)', 'SQL, MySQL & Database Management (Basic to Advance)', 'MS Office, Tally Prime & GST Accounting (Basic to Advance)'].forEach(courseTitle => {
+  assert(allCoursesCatalog.some(c => c.name === courseTitle), `Course present: ${courseTitle}`);
+});
+const multiSummary = computeTeachingSummary([
+  { courseName: 'Python Programming (Basic to Advance)', studentCount: 4 },
+  { courseName: 'Java Programming (Core to Advance)', studentCount: 2 },
+  { courseName: 'C Programming (Basic to Advance)', studentCount: 3 },
+  { courseName: 'C++ Programming & OOP (Basic to Advance)', studentCount: 1 }
+]);
+assert(
+  multiSummary === 'Python-4, Java-2, C-3, C++-1',
+  `computeTeachingSummary formats cleanly (expected "Python-4, Java-2, C-3, C++-1", got "${multiSummary}")`
 );
 
 console.log('\n========================================================');

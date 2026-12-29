@@ -277,30 +277,56 @@ export interface TelecallerCallSummaryResult {
   };
 }
 
-// Calculate total teaching done summary for the day (e.g. "AI-1, C/C++-2")
+// Calculate total teaching done summary for the day (e.g. "Python-5, Java-3, C++-2")
 export function computeTeachingSummary(items?: any[]): string {
   if (!items || items.length === 0) return '';
   const counts: Record<string, number> = {};
   items.forEach(item => {
-    let name = item.courseName || '';
+    const name = String(item.courseName || '');
     let short = 'Course';
     const lower = name.toLowerCase();
-    if (lower.includes('artificial intelligence') || lower.includes('deep learning') || lower.includes('(ai)') || lower.includes('ai')) {
+    if (lower.includes('artificial intelligence') || lower.includes('deep learning') || /\bai\b/.test(lower)) {
       short = 'AI';
-    } else if (lower.includes('c / c++') || lower.includes('c++') || lower.includes('c/c++')) {
+    } else if (lower.includes('c / c++') || lower.includes('c/c++')) {
       short = 'C/C++';
-    } else if (lower.includes('full stack') || lower.includes('mern')) {
-      short = 'Full Stack';
+    } else if (lower.includes('c++')) {
+      short = 'C++';
+    } else if (/^c\s+programming\b|\bc\s*\(/.test(lower)) {
+      short = 'C';
+    } else if (lower.includes('java')) {
+      short = 'Java';
     } else if (lower.includes('data science') || lower.includes('machine learning')) {
       short = 'Data Science';
+    } else if (lower.includes('full stack') || lower.includes('mern')) {
+      short = 'Full Stack';
+    } else if (lower.includes('python')) {
+      short = 'Python';
+    } else if (lower.includes('data structures') || /\bdsa\b/.test(lower)) {
+      short = 'DSA';
+    } else if (lower.includes('sql') || lower.includes('mysql') || lower.includes('database')) {
+      short = 'SQL';
+    } else if (lower.includes('web design') || lower.includes('frontend')) {
+      short = 'Web Design';
+    } else if (lower.includes('power bi') || lower.includes('data analytics') || lower.includes('excel')) {
+      short = 'Data Analytics';
+    } else if (lower.includes('tally') || lower.includes('ms office')) {
+      short = 'Office/Tally';
+    } else if (lower.includes('ui/ux') || lower.includes('graphic design')) {
+      short = 'UI/UX';
+    } else if (lower.includes('iot') || lower.includes('embedded') || lower.includes('robotics')) {
+      short = 'IoT/Robotics';
+    } else if (lower.includes('cybersecurity') || lower.includes('ethical hacking')) {
+      short = 'Cybersecurity';
+    } else if (lower.includes('flutter') || lower.includes('android') || lower.includes('mobile app')) {
+      short = 'App Dev';
     } else if (lower.includes('devops') || lower.includes('cloud')) {
       short = 'DevOps';
     } else if (lower.includes('digital marketing')) {
       short = 'Digital Marketing';
-    } else if (lower.includes('python')) {
-      short = 'Python';
+    } else if (lower.includes('aptitude') || lower.includes('placement') || lower.includes('soft skill')) {
+      short = 'Placement';
     } else {
-      short = name.split('(')[0].trim().slice(0, 16);
+      short = name.split('(')[0].trim().slice(0, 16) || 'Course';
     }
     const count = Number(item.studentCount) || 1;
     counts[short] = (counts[short] || 0) + count;
@@ -689,6 +715,133 @@ const INITIAL_COURSES: Course[] = [
     internshipDays: 45,
     fee: 9000,
     description: '45-Day intensive practical internship: Model training with Python, Scikit-learn, OpenCV, deployment, project report and verified Internship Certificate.'
+  },
+  // Core Programming & Technical Courses (Basic to Advance)
+  {
+    id: 'crs-py-ba',
+    name: 'Python Programming (Basic to Advance)',
+    code: 'PY-101',
+    courseType: 'regular',
+    duration: '3 Months',
+    fee: 15000,
+    description: 'Basics, Variables, Loops, Functions, OOP, File & Exception Handling, Modules, APIs, Automation, Django/Flask & Mini Projects.'
+  },
+  {
+    id: 'crs-java-ba',
+    name: 'Java Programming (Core to Advance)',
+    code: 'JAVA-101',
+    courseType: 'regular',
+    duration: '4 Months',
+    fee: 18000,
+    description: 'Core Java Basics, OOP, Collections, Multithreading, JDBC, Servlets, JSP, Spring Boot & Real-Time Enterprise Projects.'
+  },
+  {
+    id: 'crs-c-ba',
+    name: 'C Programming (Basic to Advance)',
+    code: 'C-101',
+    courseType: 'regular',
+    duration: '2 Months',
+    fee: 8000,
+    description: 'Syntax, Control Flow, Functions, Arrays, Strings, Pointers, Structures, Dynamic Memory, File I/O & Problem Solving.'
+  },
+  {
+    id: 'crs-cpp-ba',
+    name: 'C++ Programming & OOP (Basic to Advance)',
+    code: 'CPP-101',
+    courseType: 'regular',
+    duration: '2.5 Months',
+    fee: 10000,
+    description: 'C++ Basics, Classes & Objects, Inheritance, Polymorphism, Templates, STL Containers, Exception Handling & Projects.'
+  },
+  {
+    id: 'crs-dsa-ba',
+    name: 'Data Structures & Algorithms (Basic to Advance)',
+    code: 'DSA-101',
+    courseType: 'regular',
+    duration: '3 Months',
+    fee: 15000,
+    description: 'Arrays, Linked Lists, Stacks, Queues, Trees, Graphs, Recursion, Sorting, Searching, Dynamic Programming & Interview Prep.'
+  },
+  {
+    id: 'crs-web-ba',
+    name: 'Web Design & Frontend (Basic to Advance)',
+    code: 'WEB-101',
+    courseType: 'regular',
+    duration: '3 Months',
+    fee: 14000,
+    description: 'HTML5, CSS3, Bootstrap/Tailwind CSS, Modern JavaScript (ES6+), React.js, Responsive UI & Live Hosting.'
+  },
+  {
+    id: 'crs-sql-ba',
+    name: 'SQL, MySQL & Database Management (Basic to Advance)',
+    code: 'SQL-101',
+    courseType: 'regular',
+    duration: '2 Months',
+    fee: 10000,
+    description: 'RDBMS Concepts, CRUD Queries, Joins, Subqueries, Indexing, Views, Stored Procedures, Triggers & Database Design.'
+  },
+  {
+    id: 'crs-da-ba',
+    name: 'Excel, Power BI & Data Analytics (Basic to Advance)',
+    code: 'DA-101',
+    courseType: 'regular',
+    duration: '3 Months',
+    fee: 16000,
+    description: 'Advanced Excel, Pivot Tables, Dashboards, SQL Analytics, Power BI DAX, Data Visualization & Business Reporting.'
+  },
+  {
+    id: 'crs-tally-ba',
+    name: 'MS Office, Tally Prime & GST Accounting (Basic to Advance)',
+    code: 'OFF-101',
+    courseType: 'regular',
+    duration: '3 Months',
+    fee: 10000,
+    description: 'MS Word, Excel, PowerPoint, Tally Prime, Inventory, GST Billing, Payroll & Office Automation.'
+  },
+  {
+    id: 'crs-uiux-ba',
+    name: 'UI/UX & Graphic Design (Basic to Advance)',
+    code: 'UIUX-101',
+    courseType: 'regular',
+    duration: '3 Months',
+    fee: 16000,
+    description: 'Photoshop, Illustrator, Canva, Figma Wireframing, Prototyping, Design Systems & Portfolio Projects.'
+  },
+  {
+    id: 'crs-mob-ba',
+    name: 'Mobile App Development — Flutter / Android (Basic to Advance)',
+    code: 'MOB-101',
+    courseType: 'regular',
+    duration: '4 Months',
+    fee: 22000,
+    description: 'Dart/Kotlin Basics, Widgets, State Management, REST APIs, Firebase Integration & Play Store Deployment.'
+  },
+  {
+    id: 'crs-iot-ba',
+    name: 'Embedded Systems, IoT & Robotics (Basic to Advance)',
+    code: 'IOT-101',
+    courseType: 'regular',
+    duration: '3 Months',
+    fee: 18000,
+    description: 'Arduino, ESP32, Sensors, Actuators, Raspberry Pi, MQTT Cloud Dashboards & Hands-On Hardware Projects.'
+  },
+  {
+    id: 'crs-cyber-ba',
+    name: 'Cybersecurity & Ethical Hacking (Basic to Advance)',
+    code: 'CYB-101',
+    courseType: 'regular',
+    duration: '4 Months',
+    fee: 24000,
+    description: 'Networking Basics, Linux, Vulnerability Assessment, OWASP Top 10, Penetration Testing & Security Defense.'
+  },
+  {
+    id: 'crs-place-ba',
+    name: 'Aptitude, Soft Skills & Placement Training (Basic to Advance)',
+    code: 'PLC-101',
+    courseType: 'regular',
+    duration: '2 Months',
+    fee: 7000,
+    description: 'Quantitative Aptitude, Logical Reasoning, Verbal Ability, Resume Building, Mock Interviews & Communication Skills.'
   }
 ];
 
@@ -2394,7 +2547,16 @@ export const dbService = {
       }
       const cloudCourses = await fetchCollectionFromCloud('courses');
       if (cloudCourses && cloudCourses.length > 0) {
-        saveToStorage(KEY_COURSES, cloudCourses);
+        // Safely merge any newly added default courses (by id) without overwriting existing edited courses
+        const mergedCourses = [...(cloudCourses as Course[])];
+        const existingIds = new Set(mergedCourses.map(c => c.id));
+        for (const seedCourse of INITIAL_COURSES) {
+          if (!existingIds.has(seedCourse.id)) {
+            mergedCourses.push(seedCourse);
+            syncDocumentToCloud('courses', seedCourse.id, seedCourse);
+          }
+        }
+        saveToStorage(KEY_COURSES, mergedCourses);
       } else {
         const localCourses = this.getCourses();
         for (const c of localCourses) {
@@ -3164,7 +3326,14 @@ export const dbService = {
 
     const unsubCourses = subscribeToCloudCollection('courses', (cloudCourses) => {
       if (cloudCourses && cloudCourses.length > 0) {
-        localStorage.setItem(KEY_COURSES, JSON.stringify(cloudCourses));
+        const mergedCourses = [...(cloudCourses as Course[])];
+        const existingIds = new Set(mergedCourses.map(c => c.id));
+        for (const seedCourse of INITIAL_COURSES) {
+          if (!existingIds.has(seedCourse.id)) {
+            mergedCourses.push(seedCourse);
+          }
+        }
+        localStorage.setItem(KEY_COURSES, JSON.stringify(mergedCourses));
         window.dispatchEvent(new Event('educenter-db-change'));
       }
     });
