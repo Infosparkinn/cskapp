@@ -486,20 +486,24 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
 
   const handleExportWorkReports = () => {
     const list = dbService.getWorkReports(undefined, undefined, currentBranch, effectiveMonth, effectiveStartDate, effectiveEndDate);
-    const headers = ['Report ID', 'Branch', 'Date', 'Staff Name', 'Job Type', 'Effective Calls', 'Reported Calls', 'Total Call Duration', 'Avg Call Duration', 'Follow Up', 'Enquiry', 'Admission', 'Call Screenshots', 'Verified By', 'Total Teaching Done', 'Teaching Details', 'Remarks'];
+    const headers = ['Report ID', 'Branch', 'Date', 'Staff Name', 'Role', 'Job Type', 'Effective Calls', 'Reported Calls', 'Total Call Duration', 'Avg Call Duration', 'Follow Up', 'Enquiry', 'Admission', 'Call Screenshots', 'Verified By', 'Total Teaching Done', 'Teaching Details', 'Other Work', 'Remarks'];
     const rows = list.map(r => {
       const b = BRANCHES.find(br => br.id === r.branchId);
       const tc = r.telecalling;
       const effCalls = tc?.verifiedCalls !== undefined ? tc.verifiedCalls : (tc?.todayCalls || 0);
       const effDur = tc?.verifiedDurationSeconds !== undefined ? tc.verifiedDurationSeconds : (tc?.totalCallDurationSeconds || 0);
       const teachDetails = r.teachingItems 
-        ? r.teachingItems.map(ti => `${ti.courseName} (${ti.studentCount || 0} students: ${Array.isArray(ti.studentNames) ? ti.studentNames.join(';') : ''}) - Topic: ${ti.topicCovered || ''}`).join(' | ')
+        ? r.teachingItems.map(ti => `${ti.courseName} (${ti.studentCount || 0} students)${ti.topicCovered ? ` - Topic: ${ti.topicCovered}` : ''}`).join(' | ')
+        : 'N/A';
+      const otherWorkText = r.otherWorkItems && r.otherWorkItems.length > 0
+        ? r.otherWorkItems.map(ow => `${ow.workType}${ow.location ? ` @ ${ow.location}` : ''}${ow.details ? `: ${ow.details}` : ''}`).join(' | ')
         : 'N/A';
       return [
         r.id,
         b?.fullName || 'Salem',
         r.date,
         r.staffName,
+        r.reporterRole || 'staff',
         r.reportType,
         effCalls,
         tc?.todayCalls || 0,
@@ -512,6 +516,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
         tc?.verifiedBy || 'Not Verified',
         r.totalTeachingSummary || 'N/A',
         teachDetails,
+        otherWorkText,
         r.overallRemarks || ''
       ];
     });
@@ -520,9 +525,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
 
   const handleExportManagerReports = () => {
     const list = dbService.getManagerDailyReports(undefined, undefined, currentBranch, effectiveMonth, effectiveStartDate, effectiveEndDate);
-    const headers = ['Report ID', 'Branch', 'Date', 'Manager Name', 'Enquiries', 'Admissions', 'Fees Pending (Rs)', 'Pending Breakdown', 'Total Students', 'Absent Students', 'Absent Staff', 'Notes'];
+    const headers = ['Report ID', 'Branch', 'Date', 'Manager Name', 'Enquiries', 'Admissions', 'Fees Pending (Rs)', 'Pending Breakdown', 'Total Students', 'Absent Students', 'Absent Staff', 'Courses Taught', 'Other Work', 'Notes'];
     const rows = list.map(r => {
       const b = BRANCHES.find(br => br.id === r.branchId);
+      const teachDetails = r.teachingItems && r.teachingItems.length > 0
+        ? r.teachingItems.map(ti => `${ti.courseName} (${ti.studentCount} students)${ti.topicCovered ? ` - ${ti.topicCovered}` : ''}`).join(' | ')
+        : 'N/A';
+      const otherWorkText = r.otherWorkItems && r.otherWorkItems.length > 0
+        ? r.otherWorkItems.map(ow => `${ow.workType}${ow.location ? ` @ ${ow.location}` : ''}${ow.details ? `: ${ow.details}` : ''}`).join(' | ')
+        : 'N/A';
       return [
         r.id,
         b?.fullName || 'Salem',
@@ -535,6 +546,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onOpenCloudModal
         r.totalStudentsInBranch,
         r.noOfAbsentStudents,
         r.noOfAbsentStaff || 0,
+        teachDetails,
+        otherWorkText,
         r.notes || ''
       ];
     });

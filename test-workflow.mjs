@@ -660,6 +660,73 @@ const driveDoc = dbService.addLmsDocument({
 assert(driveDoc.storageMode === 'external' && driveDoc.driveFileId === 'FILE123' && !driveDoc.pdfData, 'Google Drive LMS doc stores 0 PDF bytes in Firebase');
 dbService.deleteLmsDocument(driveDoc.id);
 
+// STAGE 12: SIMPLIFIED STAFF REPORT, OTHER WORK & MANAGER TEACHING
+console.log('\n--- STAGE 12: SIMPLE STAFF REPORT, OTHER WORK & MANAGER TEACHING ---');
+const collegeVisitReport = dbService.saveWorkReport({
+  staffId: 'usr-stf-anand',
+  staffName: 'Anand sivakumar',
+  branchId: 'new_bus_stand',
+  date: '2026-12-28',
+  reportType: 'other',
+  reporterRole: 'staff',
+  otherWorkItems: [
+    {
+      id: 'ow-1',
+      workType: 'College Visit',
+      location: 'Sona College, Salem',
+      details: 'Met HOD and discussed AI workshop for final year students'
+    }
+  ],
+  overallRemarks: 'Positive response'
+});
+const savedCollegeVisit = dbService.getWorkReports('2026-12-28', 'usr-stf-anand')[0];
+assert(
+  collegeVisitReport &&
+  savedCollegeVisit?.reportType === 'other' &&
+  savedCollegeVisit?.otherWorkItems?.[0]?.workType === 'College Visit' &&
+  savedCollegeVisit?.otherWorkItems?.[0]?.location === 'Sona College, Salem',
+  'Staff can submit Other Work only report (e.g., College Visit with place & details)'
+);
+
+const mgrTeachReport = dbService.saveManagerDailyReport({
+  managerId: 'usr-gm-raja',
+  managerName: 'Raja Cyril',
+  branchId: 'new_bus_stand',
+  date: '2026-12-28',
+  noOfEnquiry: 3,
+  noOfAdmission: 1,
+  feesPendingAmount: 15000,
+  totalStudentsInBranch: 40,
+  noOfAbsentStudents: 2,
+  noOfAbsentStaff: 0,
+  teachingItems: [
+    {
+      id: 'mt-1',
+      courseName: 'Full Stack Web Development (MERN / Python)',
+      studentCount: 8,
+      studentNames: [],
+      topicCovered: 'React Hooks'
+    }
+  ],
+  totalTeachingSummary: 'MERN-8',
+  otherWorkItems: [
+    {
+      id: 'mow-1',
+      workType: 'College Visit',
+      location: 'Government College of Engineering, Salem',
+      details: 'Internship MoU discussion'
+    }
+  ]
+});
+const savedMgrReport = dbService.getManagerDailyReports('2026-12-28', 'usr-gm-raja')[0];
+assert(
+  mgrTeachReport &&
+  savedMgrReport?.teachingItems?.[0]?.studentCount === 8 &&
+  savedMgrReport?.totalTeachingSummary === 'MERN-8' &&
+  savedMgrReport?.otherWorkItems?.[0]?.workType === 'College Visit',
+  'Manager daily report stores course-wise teaching and Other Work (College Visit)'
+);
+
 console.log('\n========================================================');
 console.log(`WORKFLOW TEST RESULTS: ${passCount} PASSED, ${failCount} FAILED`);
 console.log('========================================================');

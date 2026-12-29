@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { StaffAttendanceCard } from '../staff/StaffAttendanceCard';
-import { StaffDailyReportForm } from '../staff/StaffDailyReportForm';
+import { StaffDailyReportForm, OTHER_WORK_PRESETS } from '../staff/StaffDailyReportForm';
 import { 
   Building2, 
   Users, 
@@ -43,8 +43,8 @@ import { ExpenseManager } from '../finance/ExpenseManager';
 import { LMSManager } from '../lms/LMSManager';
 import { NoticeBoardManager } from '../erp/NoticeBoardManager';
 import { ManagerManager } from '../admin/ManagerManager';
-import { dbService, getTodayDate, BRANCHES, downloadCSV } from '../../services/db';
-import type { BranchId, UserProfile, ManagerDailyReport, Course, CourseType, PaymentMode, FeePaymentRecord } from '../../types';
+import { dbService, getTodayDate, BRANCHES, downloadCSV, computeTeachingSummary } from '../../services/db';
+import type { BranchId, UserProfile, ManagerDailyReport, Course, CourseType, PaymentMode, FeePaymentRecord, TeachingReportItem, OtherWorkItem } from '../../types';
 
 export const ManagerDashboard: React.FC = () => {
   const { currentUser, currentBranch } = useAuth();
@@ -110,14 +110,18 @@ export const ManagerDashboard: React.FC = () => {
 
   // Manager Daily Report Form State
   const [reportDate, setReportDate] = useState(todayDate);
-  const [noOfEnquiry, setNoOfEnquiry] = useState<number>(5);
-  const [noOfAdmission, setNoOfAdmission] = useState<number>(1);
+  const [noOfEnquiry, setNoOfEnquiry] = useState<number>(0);
+  const [noOfAdmission, setNoOfAdmission] = useState<number>(0);
   const [feesPendingAmount, setFeesPendingAmount] = useState<number>(calculatedPendingFees);
   const [feesPendingDetails, setFeesPendingDetails] = useState<string>('');
   const [totalStudentsInBranch, setTotalStudentsInBranch] = useState<number>(branchStudents.length);
   const [noOfAbsentStudents, setNoOfAbsentStudents] = useState<number>(absentStudentsCount);
   const [noOfAbsentStaff, setNoOfAbsentStaff] = useState<number>(absentStaffCount);
   const [managerNotes, setManagerNotes] = useState<string>('');
+  const [mgrDidTeach, setMgrDidTeach] = useState(false);
+  const [mgrTeachingItems, setMgrTeachingItems] = useState<TeachingReportItem[]>([]);
+  const [mgrDidOtherWork, setMgrDidOtherWork] = useState(false);
+  const [mgrOtherWorkItems, setMgrOtherWorkItems] = useState<OtherWorkItem[]>([]);
   const [submittedMessage, setSubmittedMessage] = useState<string | null>(null);
 
   // Update feesPendingAmount if calculatedPendingFees updates and not touched
@@ -458,6 +462,13 @@ export const ManagerDashboard: React.FC = () => {
     e.preventDefault();
     if (!currentUser) return;
 
+    const validTeaching = mgrDidTeach
+      ? mgrTeachingItems.filter(t => t.courseName && (Number(t.studentCount) || 0) > 0)
+      : [];
+    const validOther = mgrDidOtherWork
+      ? mgrOtherWorkItems.filter(w => w.details.trim() || (w.location && w.location.trim()))
+      : [];
+
     dbService.saveManagerDailyReport({
       managerId: currentUser.id,
       managerName: currentUser.name,
@@ -470,10 +481,13 @@ export const ManagerDashboard: React.FC = () => {
       totalStudentsInBranch: Number(totalStudentsInBranch) || branchStudents.length,
       noOfAbsentStudents: Number(noOfAbsentStudents) || 0,
       noOfAbsentStaff: Number(noOfAbsentStaff) || 0,
+      teachingItems: validTeaching.length > 0 ? validTeaching : undefined,
+      totalTeachingSummary: validTeaching.length > 0 ? computeTeachingSummary(validTeaching) : undefined,
+      otherWorkItems: validOther.length > 0 ? validOther : undefined,
       notes: managerNotes.trim() || undefined
     });
 
-    setSubmittedMessage('Manager Daily Work Report submitted and synced branch-wise!');
+    setSubmittedMessage('Manager Daily Report submitted and synced!');
     setTimeout(() => {
       setSubmittedMessage(null);
     }, 2500);
@@ -585,19 +599,17 @@ export const ManagerDashboard: React.FC = () => {
             <FileText className="w-3.5 h-3.5" />
             Daily Report
           </button>
-          {currentUser?.jobRole && (
-            <button
-              onClick={() => setActiveTab('my_staff_report')}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
-                activeTab === 'my_staff_report'
-                  ? 'bg-white text-emerald-900 shadow-md'
-                  : 'text-amber-100 hover:text-white'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              My Staff Report
-            </button>
-          )}
+          <button
+            onClick={() => setActiveTab('my_staff_report')}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
+              activeTab === 'my_staff_report'
+                ? 'bg-white text-emerald-900 shadow-md'
+                : 'text-amber-100 hover:text-white'
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            My Teaching &amp; Work
+          </button>
           <button
             onClick={() => setActiveTab('crm')}
             className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 whitespace-nowrap ${
@@ -718,13 +730,15 @@ export const ManagerDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* MY STAFF WORK REPORT (for dual-role staff promoted to Branch Manager) */}
-      {activeTab === 'my_staff_report' && currentUser?.jobRole && (
+      {/* MY TEACHING & OTHER WORK REPORT (for General Manager & Branch Managers) */}
+      {activeTab === 'my_staff_report' && currentUser && (
         <StaffDailyReportForm
           staffId={currentUser.id}
           staffName={currentUser.name}
-          branchId={currentUser.branchId}
-          defaultJobRole={currentUser.jobRole}
+          branchId={currentUser.branchId || defaultBranch}
+          defaultJobRole={currentUser.jobRole || 'teaching'}
+          reporterRole={activeRole}
+          title={isGeneralManager ? 'Manager Teaching & Work Report' : 'Branch Manager Teaching & Work Report'}
         />
       )}
 
@@ -1049,7 +1063,184 @@ export const ManagerDashboard: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 4. Manager Remarks */}
+                {/* 4. Manager Teaching & Other Work (Optional) */}
+                <div className="space-y-3">
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !mgrDidTeach;
+                        setMgrDidTeach(next);
+                        if (next && mgrTeachingItems.length === 0) {
+                          const firstCourse = dbService.getCourses(defaultBranch)[0]?.name || 'Artificial Intelligence & Deep Learning (AI)';
+                          setMgrTeachingItems([{
+                            id: 'mgr-teach-' + Date.now(),
+                            courseName: firstCourse,
+                            studentCount: 1,
+                            studentNames: [],
+                            topicCovered: ''
+                          }]);
+                        }
+                      }}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition-all ${
+                        mgrDidTeach
+                          ? 'bg-emerald-600 text-white border-emerald-600'
+                          : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                      }`}
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      {mgrDidTeach ? 'Teaching Added ✓' : '+ Add My Teaching (Course-wise)'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !mgrDidOtherWork;
+                        setMgrDidOtherWork(next);
+                        if (next && mgrOtherWorkItems.length === 0) {
+                          setMgrOtherWorkItems([{
+                            id: 'mgr-other-' + Date.now(),
+                            workType: 'College Visit',
+                            location: '',
+                            details: ''
+                          }]);
+                        }
+                      }}
+                      className={`px-3 py-2 rounded-xl text-xs font-bold border flex items-center gap-1.5 cursor-pointer transition-all ${
+                        mgrDidOtherWork
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
+                      }`}
+                    >
+                      <Briefcase className="w-3.5 h-3.5" />
+                      {mgrDidOtherWork ? 'Other Work Added ✓' : '+ Add Other Work (College Visit, etc.)'}
+                    </button>
+                  </div>
+
+                  {mgrDidTeach && (
+                    <div className="p-3.5 bg-emerald-50/60 border border-emerald-200 rounded-2xl space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-emerald-900">Courses I Taught Today</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const branchCourses = dbService.getCourses(defaultBranch);
+                            const nextName = branchCourses[mgrTeachingItems.length % branchCourses.length]?.name || branchCourses[0]?.name || 'Course';
+                            setMgrTeachingItems(prev => [...prev, {
+                              id: 'mgr-teach-' + Date.now(),
+                              courseName: nextName,
+                              studentCount: 1,
+                              studentNames: [],
+                              topicCovered: ''
+                            }]);
+                          }}
+                          className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" /> Add Course
+                        </button>
+                      </div>
+                      {mgrTeachingItems.map(item => (
+                        <div key={item.id} className="bg-white p-2.5 rounded-xl border border-emerald-100 space-y-2">
+                          <div className="flex items-end gap-2">
+                            <select
+                              value={item.courseName}
+                              onChange={e => setMgrTeachingItems(prev => prev.map(t => t.id === item.id ? { ...t, courseName: e.target.value } : t))}
+                              className="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-semibold"
+                            >
+                              {dbService.getCourses(defaultBranch).map(c => (
+                                <option key={c.id} value={c.name}>{c.name}</option>
+                              ))}
+                            </select>
+                            <input
+                              type="number"
+                              min="1"
+                              value={item.studentCount}
+                              onChange={e => setMgrTeachingItems(prev => prev.map(t => t.id === item.id ? { ...t, studentCount: Math.max(1, parseInt(e.target.value, 10) || 1) } : t))}
+                              className="w-20 px-2 py-1.5 text-xs border border-slate-200 rounded-lg font-bold text-center text-emerald-800"
+                              placeholder="Qty"
+                            />
+                            {mgrTeachingItems.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setMgrTeachingItems(prev => prev.filter(t => t.id !== item.id))}
+                                className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            value={item.topicCovered}
+                            onChange={e => setMgrTeachingItems(prev => prev.map(t => t.id === item.id ? { ...t, topicCovered: e.target.value } : t))}
+                            placeholder="Topic covered (optional)"
+                            className="w-full px-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-slate-50"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {mgrDidOtherWork && (
+                    <div className="p-3.5 bg-amber-50/60 border border-amber-200 rounded-2xl space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-amber-900">Other Work Done</span>
+                        <button
+                          type="button"
+                          onClick={() => setMgrOtherWorkItems(prev => [...prev, {
+                            id: 'mgr-other-' + Date.now(),
+                            workType: 'College Visit',
+                            location: '',
+                            details: ''
+                          }])}
+                          className="px-2.5 py-1 bg-amber-600 text-white rounded-lg text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" /> Add Work
+                        </button>
+                      </div>
+                      {mgrOtherWorkItems.map(ow => (
+                        <div key={ow.id} className="bg-white p-2.5 rounded-xl border border-amber-100 space-y-1.5">
+                          <div className="flex items-center gap-2">
+                            <select
+                              value={ow.workType}
+                              onChange={e => setMgrOtherWorkItems(prev => prev.map(w => w.id === ow.id ? { ...w, workType: e.target.value } : w))}
+                              className="flex-1 px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white font-semibold"
+                            >
+                              {OTHER_WORK_PRESETS.map(p => (
+                                <option key={p} value={p}>{p}</option>
+                              ))}
+                            </select>
+                            {mgrOtherWorkItems.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setMgrOtherWorkItems(prev => prev.filter(w => w.id !== ow.id))}
+                                className="p-1.5 text-rose-500 hover:bg-rose-50 rounded-lg cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            value={ow.location || ''}
+                            onChange={e => setMgrOtherWorkItems(prev => prev.map(w => w.id === ow.id ? { ...w, location: e.target.value } : w))}
+                            placeholder="Place / College Name (optional)"
+                            className="w-full px-2.5 py-1 text-xs border border-slate-200 rounded-lg bg-slate-50"
+                          />
+                          <input
+                            type="text"
+                            value={ow.details}
+                            onChange={e => setMgrOtherWorkItems(prev => prev.map(w => w.id === ow.id ? { ...w, details: e.target.value } : w))}
+                            placeholder="Details (e.g., College visit for final year seminar)"
+                            className="w-full px-2.5 py-1.5 text-xs border border-slate-200 rounded-lg bg-white"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* 5. Manager Remarks */}
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Manager Overall Remarks & Operations Log
@@ -1128,6 +1319,33 @@ export const ManagerDashboard: React.FC = () => {
                         <p className="text-[11px] text-slate-600 bg-white p-2 rounded-xl border border-slate-100">
                           <span className="font-semibold text-slate-800">Pending Fees Breakdown:</span> {rep.feesPendingDetails}
                         </p>
+                      )}
+
+                      {rep.teachingItems && rep.teachingItems.length > 0 && (
+                        <div className="bg-emerald-50/60 p-2.5 rounded-xl border border-emerald-200 space-y-1">
+                          <p className="text-[10px] font-extrabold uppercase text-emerald-800">
+                            Courses Taught {rep.totalTeachingSummary ? `• ${rep.totalTeachingSummary}` : ''}
+                          </p>
+                          {rep.teachingItems.map((ti, idx) => (
+                            <div key={idx} className="text-[11px] flex justify-between gap-2 text-slate-800">
+                              <span className="font-semibold">{ti.courseName}{ti.topicCovered ? ` — ${ti.topicCovered}` : ''}</span>
+                              <span className="font-bold text-emerald-800 shrink-0">{ti.studentCount} students</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {rep.otherWorkItems && rep.otherWorkItems.length > 0 && (
+                        <div className="bg-amber-50/70 p-2.5 rounded-xl border border-amber-200 space-y-1">
+                          <p className="text-[10px] font-extrabold uppercase text-amber-800">Other Work Done</p>
+                          {rep.otherWorkItems.map((ow, idx) => (
+                            <p key={idx} className="text-[11px] text-slate-800">
+                              <strong>{ow.workType}</strong>
+                              {ow.location ? ` (${ow.location})` : ''}
+                              {ow.details ? `: ${ow.details}` : ''}
+                            </p>
+                          ))}
+                        </div>
                       )}
 
                       {rep.notes && (

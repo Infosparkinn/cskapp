@@ -231,20 +231,24 @@ export const ReportsViewer: React.FC<{
   });
 
   const exportWorkReportsCSV = () => {
-    const headers = ['Report ID', 'Branch', 'Date', 'Staff Name', 'Job Type', 'Effective Calls', 'Reported Calls', 'Total Call Duration', 'Avg Call Duration', 'Follow Up', 'Enquiry', 'Admission', 'Call Screenshots', 'Verified By', 'Total Teaching Done', 'Teaching Details', 'Remarks'];
+    const headers = ['Report ID', 'Branch', 'Date', 'Staff Name', 'Role', 'Job Type', 'Effective Calls', 'Reported Calls', 'Total Call Duration', 'Avg Call Duration', 'Follow Up', 'Enquiry', 'Admission', 'Call Screenshots', 'Verified By', 'Total Teaching Done', 'Teaching Details', 'Other Work', 'Remarks'];
     const rows = workReports.map(r => {
       const b = BRANCHES.find(br => br.id === r.branchId);
       const tc = r.telecalling;
       const effCalls = tc?.verifiedCalls !== undefined ? tc.verifiedCalls : (tc?.todayCalls || 0);
       const effDur = tc?.verifiedDurationSeconds !== undefined ? tc.verifiedDurationSeconds : (tc?.totalCallDurationSeconds || 0);
       const teachDetails = r.teachingItems 
-        ? r.teachingItems.map(ti => `${ti.courseName} (${ti.studentCount || 0} students: ${Array.isArray(ti.studentNames) ? ti.studentNames.join(';') : ''}) - Topic: ${ti.topicCovered || ''}`).join(' | ')
+        ? r.teachingItems.map(ti => `${ti.courseName} (${ti.studentCount || 0} students)${ti.topicCovered ? ` - Topic: ${ti.topicCovered}` : ''}`).join(' | ')
+        : 'N/A';
+      const otherWorkText = r.otherWorkItems && r.otherWorkItems.length > 0
+        ? r.otherWorkItems.map(ow => `${ow.workType}${ow.location ? ` @ ${ow.location}` : ''}${ow.details ? `: ${ow.details}` : ''}`).join(' | ')
         : 'N/A';
       return [
         r.id,
         b?.fullName || 'Salem',
         r.date,
         r.staffName,
+        r.reporterRole || 'staff',
         r.reportType,
         effCalls,
         tc?.todayCalls || 0,
@@ -257,6 +261,7 @@ export const ReportsViewer: React.FC<{
         tc?.verifiedBy || 'Not Verified',
         r.totalTeachingSummary || 'N/A',
         teachDetails,
+        otherWorkText,
         r.overallRemarks || ''
       ];
     });
@@ -269,9 +274,15 @@ export const ReportsViewer: React.FC<{
   };
 
   const exportManagerReportsCSV = () => {
-    const headers = ['Report ID', 'Branch', 'Date', 'Manager Name', 'Enquiries', 'Admissions', 'Fees Pending (Rs)', 'Pending Breakdown', 'Total Students', 'Absent Students', 'Absent Staff', 'Notes'];
+    const headers = ['Report ID', 'Branch', 'Date', 'Manager Name', 'Enquiries', 'Admissions', 'Fees Pending (Rs)', 'Pending Breakdown', 'Total Students', 'Absent Students', 'Absent Staff', 'Courses Taught', 'Other Work', 'Notes'];
     const rows = managerReports.map(r => {
       const b = BRANCHES.find(br => br.id === r.branchId);
+      const teachDetails = r.teachingItems && r.teachingItems.length > 0
+        ? r.teachingItems.map(ti => `${ti.courseName} (${ti.studentCount} students)${ti.topicCovered ? ` - ${ti.topicCovered}` : ''}`).join(' | ')
+        : 'N/A';
+      const otherWorkText = r.otherWorkItems && r.otherWorkItems.length > 0
+        ? r.otherWorkItems.map(ow => `${ow.workType}${ow.location ? ` @ ${ow.location}` : ''}${ow.details ? `: ${ow.details}` : ''}`).join(' | ')
+        : 'N/A';
       return [
         r.id,
         b?.fullName || 'Salem',
@@ -284,6 +295,8 @@ export const ReportsViewer: React.FC<{
         r.totalStudentsInBranch,
         r.noOfAbsentStudents,
         r.noOfAbsentStaff || 0,
+        teachDetails,
+        otherWorkText,
         r.notes || ''
       ];
     });
@@ -797,9 +810,16 @@ export const ReportsViewer: React.FC<{
                           </div>
                         </div>
 
-                        <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700 self-start sm:self-auto">
-                          {report.reportType}
-                        </span>
+                        <div className="flex items-center gap-1.5 self-start sm:self-auto flex-wrap">
+                          {(report.reporterRole === 'manager' || report.reporterRole === 'branch_manager') && (
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                              {report.reporterRole === 'manager' ? 'Manager' : 'Branch Manager'}
+                            </span>
+                          )}
+                          <span className="text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700">
+                            {report.reportType}
+                          </span>
+                        </div>
                       </div>
 
                       {/* Telecalling Box */}
@@ -956,6 +976,29 @@ export const ReportsViewer: React.FC<{
                         </div>
                       )}
 
+                      {/* Other Work Box (College Visit, Workshop, etc.) */}
+                      {report.otherWorkItems && report.otherWorkItems.length > 0 && (
+                        <div className="bg-amber-50/70 p-3 rounded-xl border border-amber-200 space-y-1.5">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                            <MapPin className="w-3.5 h-3.5 text-amber-700" />
+                            <span>Other Work Done ({report.otherWorkItems.length})</span>
+                          </div>
+                          {report.otherWorkItems.map((ow, idx) => (
+                            <div key={idx} className="bg-white p-2.5 rounded-xl border border-amber-100 text-xs space-y-0.5">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-extrabold text-amber-900">{ow.workType}</span>
+                                {ow.location && (
+                                  <span className="text-[10px] font-semibold bg-amber-50 text-amber-800 px-2 py-0.5 rounded-full border border-amber-200">
+                                    {ow.location}
+                                  </span>
+                                )}
+                              </div>
+                              {ow.details && <p className="text-[11px] text-slate-700">{ow.details}</p>}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
                       {report.overallRemarks && (
                         <p className="text-[11px] text-slate-500">
                           <span className="font-semibold text-slate-700">Remarks:</span> {report.overallRemarks}
@@ -1025,6 +1068,46 @@ export const ReportsViewer: React.FC<{
                         <div className="p-2.5 bg-white rounded-xl border border-slate-100 text-xs">
                           <span className="font-bold text-slate-800">Fees Pending Details:</span>
                           <p className="text-[11px] text-slate-600 mt-0.5">{rep.feesPendingDetails}</p>
+                        </div>
+                      )}
+
+                      {rep.teachingItems && rep.teachingItems.length > 0 && (
+                        <div className="bg-emerald-50/60 p-3 rounded-xl border border-emerald-200 space-y-1.5 text-xs">
+                          <div className="flex items-center justify-between font-bold text-emerald-900">
+                            <span className="flex items-center gap-1.5">
+                              <BookOpen className="w-3.5 h-3.5 text-emerald-700" />
+                              Courses Taught ({rep.teachingItems.length})
+                            </span>
+                            {rep.totalTeachingSummary && (
+                              <span className="font-mono text-[10px] bg-white px-2 py-0.5 rounded-md border border-emerald-200">
+                                {rep.totalTeachingSummary}
+                              </span>
+                            )}
+                          </div>
+                          {rep.teachingItems.map((ti, idx) => (
+                            <div key={idx} className="flex justify-between gap-2 bg-white p-2 rounded-lg border border-emerald-100">
+                              <span className="font-semibold text-slate-800">
+                                {ti.courseName}{ti.topicCovered ? ` — ${ti.topicCovered}` : ''}
+                              </span>
+                              <span className="font-bold text-emerald-800 shrink-0">{ti.studentCount} Students</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {rep.otherWorkItems && rep.otherWorkItems.length > 0 && (
+                        <div className="bg-amber-50/70 p-3 rounded-xl border border-amber-200 space-y-1.5 text-xs">
+                          <p className="font-bold text-amber-900 flex items-center gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 text-amber-700" />
+                            Other Work Done ({rep.otherWorkItems.length})
+                          </p>
+                          {rep.otherWorkItems.map((ow, idx) => (
+                            <div key={idx} className="bg-white p-2 rounded-lg border border-amber-100">
+                              <span className="font-extrabold text-amber-900">{ow.workType}</span>
+                              {ow.location && <span className="text-[11px] text-amber-800"> • {ow.location}</span>}
+                              {ow.details && <p className="text-[11px] text-slate-700 mt-0.5">{ow.details}</p>}
+                            </div>
+                          ))}
                         </div>
                       )}
 

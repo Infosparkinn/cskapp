@@ -205,19 +205,30 @@ export interface TeachingReportItem {
   projectWorkDetails?: string;
 }
 
+export interface OtherWorkItem {
+  id: string;
+  workType: string; // e.g., 'College Visit', 'Workshop / Seminar', 'Demo Class', 'Field Marketing', 'Lab / System Work', 'Admin Work', 'Other'
+  location?: string; // e.g., 'Sona College, Salem'
+  details: string;
+}
+
 export interface DailyWorkReport {
   id: string;
   staffId: string;
   staffName: string;
   branchId?: BranchId;
   date: string; // YYYY-MM-DD
-  reportType: 'teaching' | 'telecalling' | 'both';
+  reportType: 'teaching' | 'telecalling' | 'both' | 'other';
+  reporterRole?: UserRole;
   
   // Telecalling data
   telecalling?: TelecallingReport;
 
   // Teaching and Project Work data
   teachingItems?: TeachingReportItem[];
+
+  // Other work (e.g., College Visit, Workshop, Lab work, Field marketing)
+  otherWorkItems?: OtherWorkItem[];
 
   // Total teaching done summary on that day (e.g. "AI-1, C/C++-2")
   totalTeachingSummary?: string;
@@ -239,6 +250,9 @@ export interface ManagerDailyReport {
   totalStudentsInBranch: number;
   noOfAbsentStudents: number;
   noOfAbsentStaff?: number;
+  teachingItems?: TeachingReportItem[];
+  totalTeachingSummary?: string;
+  otherWorkItems?: OtherWorkItem[];
   notes?: string;
   timestamp: number;
 }
