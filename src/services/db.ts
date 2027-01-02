@@ -343,7 +343,7 @@ export const BRANCHES: Branch[] = [
     location: 'Dadagapatty, Salem',
     shortCode: 'CSK-DDG',
     fullName: 'CSK Academy - Dadagapatty, Salem',
-    address: 'Dadagapatty Main Road, Salem - 636006, Tamil Nadu',
+    address: 'No.405, Henry Wolsey Bakery Upstairs, Trichy Main Road, Dadagapatti, Salem-636006, Tamil Nadu',
     phone: '+91 94432 11001'
   },
   {
@@ -352,8 +352,8 @@ export const BRANCHES: Branch[] = [
     location: 'Kondalampatty, Salem',
     shortCode: 'CSK-KND',
     fullName: 'CSK Academy - Kondalampatty, Salem',
-    address: 'Kondalampatty Bypass Junction, Salem - 636010, Tamil Nadu',
-    phone: '+91 94432 11002'
+    address: 'No.9, Karur Vysya Bank Downstairs, Near Kondalampatti Girls School, Sankari Main Rd, Kondalampatti, Salem-636010, Tamil Nadu',
+    phone: '08460497376'
   },
   {
     id: 'ammapet',
@@ -361,8 +361,8 @@ export const BRANCHES: Branch[] = [
     location: 'Ammapet, Salem',
     shortCode: 'CSK-AMP',
     fullName: 'CSK Academy - Ammapet, Salem',
-    address: 'Ammapet Main Road, Salem - 636003, Tamil Nadu',
-    phone: '+91 94432 11003'
+    address: 'No 550, 1D, Ammapet Main Road, Near VR SUZUKI, Chairman Ramalimgam Road, Ammapettai, Salem-636003, Tamil Nadu',
+    phone: '07947362874'
   },
   {
     id: 'new_bus_stand',

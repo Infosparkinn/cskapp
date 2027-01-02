@@ -70,7 +70,7 @@ export function getBrandMeta(brand: InstituteBrand, branchId?: BranchId | null):
     defaultBranchId: specificBranch?.id || 'dadagapatty',
     branchIds: CSK_BRANCH_IDS,
     branches,
-    headOfficeAddress: primaryBranch?.address || 'Dadagapatty Main Road, Salem - 636006, Tamil Nadu',
+    headOfficeAddress: primaryBranch?.address || 'No.405, Henry Wolsey Bakery Upstairs, Trichy Main Road, Dadagapatti, Salem-636006, Tamil Nadu',
     phone: primaryBranch?.phone || '+91 94432 11001',
     logoFallbackPath: './logo.png',
     portalTitle: 'CSK Academy — Student Portal'

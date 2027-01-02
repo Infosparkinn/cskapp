@@ -619,7 +619,7 @@ assert(getBrandFromBranchId('new_bus_stand') === 'infospark', 'New Bus Stand map
 
 const cskMeta = getBrandMeta('csk');
 const infoMeta = getBrandMeta('infospark');
-assert(cskMeta.branches.length === 3 && cskMeta.headOfficeAddress.includes('Dadagapatty'), 'CSK meta has 3 Salem CSK campuses & address');
+assert(cskMeta.branches.length === 3 && cskMeta.headOfficeAddress.includes('Dadagapatti'), 'CSK meta has 3 Salem CSK campuses & address');
 assert(infoMeta.branches.length === 1 && infoMeta.headOfficeAddress.includes('New Bus Stand'), 'InfoSpark meta has New Bus Stand address');
 assert(getBrandForLoggedInUser('student', 'new_bus_stand')?.id === 'infospark', 'Logged-in InfoSpark student receives InfoSpark branding');
 assert(getBrandForLoggedInUser('student', 'dadagapatty')?.id === 'csk', 'Logged-in CSK student receives CSK branding');
