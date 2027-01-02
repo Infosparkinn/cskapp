@@ -71,7 +71,7 @@ export function getBrandMeta(brand: InstituteBrand, branchId?: BranchId | null):
     branchIds: CSK_BRANCH_IDS,
     branches,
     headOfficeAddress: primaryBranch?.address || 'No.405, Henry Wolsey Bakery Upstairs, Trichy Main Road, Dadagapatti, Salem-636006, Tamil Nadu',
-    phone: primaryBranch?.phone || '+91 94432 11001',
+    phone: primaryBranch?.phone || '07947362874',
     logoFallbackPath: './logo.png',
     portalTitle: 'CSK Academy — Student Portal'
   };

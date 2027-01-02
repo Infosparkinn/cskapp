@@ -344,7 +344,7 @@ export const BRANCHES: Branch[] = [
     shortCode: 'CSK-DDG',
     fullName: 'CSK Academy - Dadagapatty, Salem',
     address: 'No.405, Henry Wolsey Bakery Upstairs, Trichy Main Road, Dadagapatti, Salem-636006, Tamil Nadu',
-    phone: '+91 94432 11001'
+    phone: '07947362874'
   },
   {
     id: 'kondalampatty',
