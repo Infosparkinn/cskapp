@@ -64,11 +64,12 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
   const [showHistory, setShowHistory] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
-  // Punch Verification Modal State (GPS Location + Optional Selfie)
+  // Punch Verification Modal State (Check-In: Location & Selfie REQUIRED; Check-Out: Both Optional)
   const [punchMode, setPunchMode] = useState<'check_in' | 'check_out' | null>(null);
   const [locLoading, setLocLoading] = useState(false);
   const [capturedLocation, setCapturedLocation] = useState<AttendanceLocation | undefined>(undefined);
   const [locationError, setLocationError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Camera / Selfie State
   const [cameraActive, setCameraActive] = useState(false);
@@ -124,6 +125,7 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
     setLocationError(null);
     setCapturedSelfie(undefined);
     setCameraError(null);
+    setSubmitError(null);
     stopCamera();
     fetchLocation();
   };
@@ -133,6 +135,7 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
     setPunchMode(null);
     setCapturedSelfie(undefined);
     setCameraError(null);
+    setSubmitError(null);
   };
 
   useEffect(() => {
@@ -156,7 +159,11 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
       streamRef.current = stream;
       setCameraActive(true);
     } catch {
-      setCameraError('Camera permission denied or unavailable. You can use the "Take / Upload" button or skip selfie.');
+      setCameraError(
+        punchMode === 'check_in'
+          ? 'Camera permission denied or unavailable. Please use the "Take / Upload Photo" button (selfie is required for Check In).'
+          : 'Camera permission denied or unavailable. You can use "Take / Upload" or proceed without a selfie.'
+      );
     }
   };
 
@@ -172,6 +179,7 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
       return;
     }
     setCameraError(null);
+    setSubmitError(null);
     setCapturedSelfie(dataUrl);
     stopCamera();
   };
@@ -189,6 +197,7 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
           return;
         }
         setCameraError(null);
+        setSubmitError(null);
         setCapturedSelfie(compressed);
         stopCamera();
       };
@@ -201,19 +210,32 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
     e.target.value = '';
   };
 
+  const isCheckIn = punchMode === 'check_in';
+  const isCheckInReady = Boolean(capturedLocation && capturedSelfie);
+
   const handleConfirmPunch = () => {
+    setSubmitError(null);
     if (punchMode === 'check_in') {
+      if (!capturedLocation && !capturedSelfie) {
+        setSubmitError('Live GPS location and a selfie photo are both required to check in.');
+        return;
+      }
+      if (!capturedLocation) {
+        setSubmitError('Live GPS location is required to check in. Please tap "Refresh GPS".');
+        return;
+      }
+      if (!capturedSelfie) {
+        setSubmitError('A selfie photo is required to check in. Please open the camera or tap "Take / Upload".');
+        return;
+      }
+
       const record = dbService.staffCheckIn(staffId, staffName, branchId, {
         location: capturedLocation,
         selfie: capturedSelfie
       });
       setTodayRecord({ ...record });
       setHistoryList(dbService.getStaffAttendance().filter(a => a.staffId === staffId));
-      setMessage(
-        `Checked in at ${record.loginTime}` +
-        (capturedLocation ? ' with GPS location' : '') +
-        (capturedSelfie ? ' & selfie (Admin only)!' : '!')
-      );
+      setMessage(`Checked in at ${record.loginTime} with GPS location & selfie (Admin only)!`);
     } else if (punchMode === 'check_out') {
       const record = dbService.staffCheckOut(staffId, {
         location: capturedLocation,
@@ -338,7 +360,7 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
             className="flex-1 py-3 px-4 bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white rounded-2xl text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-emerald-600/20 transition-all cursor-pointer"
           >
             <LogIn className="w-4 h-4" />
-            <span>Check In (GPS &amp; Optional Selfie)</span>
+            <span>Check In (Photo &amp; GPS Required)</span>
           </button>
         ) : !todayRecord.logoutTime ? (
           <button
@@ -346,7 +368,7 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
             className="flex-1 py-3 px-4 bg-amber-600 hover:bg-amber-700 active:scale-[0.98] text-white rounded-2xl text-xs font-bold flex items-center justify-center gap-2 shadow-md shadow-amber-600/20 transition-all cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
-            <span>Check Out (GPS &amp; Optional Selfie)</span>
+            <span>Check Out</span>
           </button>
         ) : (
           <div className="flex-1 py-2.5 px-4 bg-slate-100 text-slate-600 rounded-2xl text-xs font-medium text-center flex items-center justify-center gap-1.5">
@@ -435,12 +457,19 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
               </button>
             </div>
 
-            {/* 1. GPS Location Section */}
+            {/* 1. GPS Location Section (Required on Check-In, Optional on Check-Out) */}
             <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-extrabold text-slate-800 flex items-center gap-1.5">
+                <span className="font-extrabold text-slate-800 flex items-center gap-1.5 flex-wrap">
                   <MapPin className="w-4 h-4 text-rose-500" />
                   1. Live GPS Location
+                  {isCheckIn ? (
+                    <span className="text-[10px] font-black bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">
+                      Required *
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-semibold text-slate-500">(Optional)</span>
+                  )}
                 </span>
                 <button
                   type="button"
@@ -482,18 +511,27 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
                 <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl p-2.5 text-amber-800">
                   <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
                   <p className="text-[11px]">
-                    {locationError || 'Location not captured yet. You can retry GPS or proceed without location.'}
+                    {locationError || (isCheckIn
+                      ? 'GPS location is required to check in. Please enable Location/GPS on your device and tap "Refresh GPS".'
+                      : 'Location not captured. You can retry GPS or check out directly.')}
                   </p>
                 </div>
               )}
             </div>
 
-            {/* 2. Optional Selfie Section */}
+            {/* 2. Selfie Section (Required on Check-In, Optional on Check-Out) */}
             <div className="p-3.5 bg-purple-50/50 rounded-2xl border border-purple-200/70 space-y-2.5 text-xs">
               <div className="flex items-center justify-between">
-                <span className="font-extrabold text-purple-950 flex items-center gap-1.5">
+                <span className="font-extrabold text-purple-950 flex items-center gap-1.5 flex-wrap">
                   <Camera className="w-4 h-4 text-purple-600" />
-                  2. Selfie Photo <span className="text-[10px] font-semibold text-purple-600">(Optional)</span>
+                  2. Selfie Photo
+                  {isCheckIn ? (
+                    <span className="text-[10px] font-black bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">
+                      Required *
+                    </span>
+                  ) : (
+                    <span className="text-[10px] font-semibold text-purple-600">(Optional)</span>
+                  )}
                 </span>
                 <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-purple-100 text-purple-800 px-2 py-0.5 rounded-full">
                   <Lock className="w-2.5 h-2.5" /> Admin Only
@@ -582,6 +620,13 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
               )}
             </div>
 
+            {submitError && (
+              <div className="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-xs font-bold text-rose-800 flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{submitError}</span>
+              </div>
+            )}
+
             {/* Confirm Buttons */}
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
               <button
@@ -594,15 +639,23 @@ export const StaffAttendanceCard: React.FC<StaffAttendanceCardProps> = ({
               <button
                 type="button"
                 onClick={handleConfirmPunch}
-                className={`flex-1 py-2.5 px-4 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer ${
-                  punchMode === 'check_in'
+                disabled={isCheckIn && !isCheckInReady}
+                className={`flex-1 py-2.5 px-4 text-white rounded-xl text-xs font-extrabold flex items-center justify-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed disabled:active:scale-100 ${
+                  isCheckIn
                     ? 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/20'
                     : 'bg-amber-600 hover:bg-amber-700 shadow-amber-600/20'
                 }`}
               >
                 <CheckCircle2 className="w-4 h-4" />
-                {punchMode === 'check_in' ? 'Confirm Check In' : 'Confirm Check Out'}
-                {!capturedSelfie && ' (No Selfie)'}
+                {isCheckIn
+                  ? !capturedLocation && !capturedSelfie
+                    ? 'Location & Selfie Required'
+                    : !capturedLocation
+                      ? 'GPS Location Required'
+                      : !capturedSelfie
+                        ? 'Selfie Photo Required'
+                        : 'Confirm Check In'
+                  : 'Confirm Check Out'}
               </button>
             </div>
           </div>
