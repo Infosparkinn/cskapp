@@ -31,7 +31,8 @@ import type {
   UserRole,
   AttendanceLocation,
   LmsDocument,
-  LmsDocumentCategory
+  LmsDocumentCategory,
+  InventoryItem
 } from '../types';
 import { syncDocumentToCloud, replaceDocumentInCloud, fetchCollectionFromCloud, subscribeToCloudCollection, deleteDocumentFromCloud } from './firebase';
 import { savePdfToCache, deleteLmsPdfPayload, stripPdfPayload } from './lmsPdfStorage';
@@ -390,6 +391,7 @@ const KEY_EXPENSES = 'csk_expenses_v2';
 const KEY_SALARY_SLIPS = 'csk_salary_slips_v3';
 const KEY_NOTICES = 'csk_notices_v2';
 const KEY_LMS_DOCUMENTS = 'csk_lms_documents_v1';
+const KEY_INVENTORY = 'csk_inventory_v1';
 
 // Selfie auto-expiry duration: 12 hours
 export const SELFIE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -1129,6 +1131,81 @@ const INITIAL_FEE_INSTALLMENTS: FeeInstallment[] = [];
 const INITIAL_EXPENSES: ExpenseRecord[] = [];
 const INITIAL_SALARY_SLIPS: SalarySlip[] = [];
 const INITIAL_NOTICES: CampusNotice[] = [];
+
+const INITIAL_INVENTORY: InventoryItem[] = [
+  {
+    id: 'inv-1',
+    branchId: 'dadagapatty',
+    itemName: 'High-Performance Coding PCs (i5 12th Gen, 16GB RAM, 512GB NVMe SSD)',
+    category: 'pc_hardware',
+    location: 'Lab 1 & Lab 2',
+    quantity: 25,
+    availableQuantity: 24,
+    maintenanceQuantity: 1,
+    condition: 'working',
+    timestamp: 1735689600000
+  },
+  {
+    id: 'inv-2',
+    branchId: 'new_bus_stand',
+    itemName: 'AI & Data Science Deep Learning Workstations (RTX 4060 GPU, 32GB RAM)',
+    category: 'pc_hardware',
+    location: 'Advanced AI Lab',
+    quantity: 10,
+    availableQuantity: 10,
+    maintenanceQuantity: 0,
+    condition: 'working',
+    timestamp: 1735689600001
+  },
+  {
+    id: 'inv-3',
+    branchId: 'dadagapatty',
+    itemName: 'Student Course Welcome Kits (Bags, Spiral Notebooks, ID Cards & Pens)',
+    category: 'books_kits',
+    location: 'Store Room',
+    quantity: 150,
+    availableQuantity: 95,
+    maintenanceQuantity: 0,
+    condition: 'working',
+    timestamp: 1735689600002
+  },
+  {
+    id: 'inv-4',
+    branchId: 'kondalampatty',
+    itemName: 'Python & AI Printed Course Guidebooks (Volume 1 & 2)',
+    category: 'books_kits',
+    location: 'Library Shelf B',
+    quantity: 100,
+    availableQuantity: 40,
+    maintenanceQuantity: 0,
+    condition: 'working',
+    timestamp: 1735689600003
+  },
+  {
+    id: 'inv-5',
+    branchId: 'ammapet',
+    itemName: 'Ceiling Mounted HD Projectors & Sound Systems',
+    category: 'electronics',
+    location: 'Lecture Hall 1-4',
+    quantity: 4,
+    availableQuantity: 4,
+    maintenanceQuantity: 0,
+    condition: 'working',
+    timestamp: 1735689600004
+  },
+  {
+    id: 'inv-6',
+    branchId: 'new_bus_stand',
+    itemName: 'Cisco 24-Port Gigabit Switches & Wi-Fi 6 Routers',
+    category: 'electronics',
+    location: 'Server Rack',
+    quantity: 6,
+    availableQuantity: 6,
+    maintenanceQuantity: 0,
+    condition: 'working',
+    timestamp: 1735689600005
+  }
+];
 
 function loadFromStorage<T>(key: string, defaultVal: T): T {
   try {
@@ -2578,6 +2655,16 @@ export const dbService = {
         saveToStorage(KEY_LMS_DOCUMENTS, metaOnly);
       }
       await fetchLmsDriveConfigFromCloud().catch(() => {});
+      const cloudInventory = await fetchCollectionFromCloud('inventory');
+      if (cloudInventory && cloudInventory.length > 0) {
+        saveToStorage(KEY_INVENTORY, cloudInventory);
+      } else if (cloudInventory !== null) {
+        // Seed initial inventory records once if cloud collection is empty
+        const localInv = this.getInventory();
+        for (const item of localInv) {
+          syncDocumentToCloud('inventory', item.id, item);
+        }
+      }
       window.dispatchEvent(new Event('educenter-db-change'));
       return true;
     } catch {
@@ -3263,6 +3350,69 @@ export const dbService = {
     return true;
   },
 
+  // ==========================================
+  // 7. IMS INVENTORY & ASSETS
+  // ==========================================
+  getInventory(
+    branchId?: BranchId | 'all',
+    category?: InventoryItem['category'] | 'all',
+    search?: string
+  ): InventoryItem[] {
+    let list = loadFromStorage<InventoryItem[]>(KEY_INVENTORY, INITIAL_INVENTORY);
+    if (branchId && branchId !== 'all') {
+      list = list.filter(i => i.branchId === branchId);
+    }
+    if (category && category !== 'all') {
+      list = list.filter(i => i.category === category);
+    }
+    if (search && search.trim()) {
+      const q = search.trim().toLowerCase();
+      list = list.filter(
+        i =>
+          i.itemName.toLowerCase().includes(q) ||
+          (i.location || '').toLowerCase().includes(q) ||
+          (i.serialNumber || '').toLowerCase().includes(q) ||
+          (i.assignedTo || '').toLowerCase().includes(q) ||
+          (i.notes || '').toLowerCase().includes(q)
+      );
+    }
+    return list.sort((a, b) => b.timestamp - a.timestamp);
+  },
+
+  saveInventoryItem(
+    item: Omit<InventoryItem, 'id' | 'timestamp'> & { id?: string }
+  ): InventoryItem {
+    const list = loadFromStorage<InventoryItem[]>(KEY_INVENTORY, INITIAL_INVENTORY);
+    const existingIdx = item.id ? list.findIndex(i => i.id === item.id) : -1;
+    const saved: InventoryItem = {
+      ...item,
+      id: existingIdx >= 0 ? list[existingIdx].id : (item.id || `inv-${Date.now()}-${Math.floor(Math.random() * 1000)}`),
+      quantity: Math.max(0, Number(item.quantity) || 0),
+      availableQuantity: Math.max(0, Number(item.availableQuantity) || 0),
+      maintenanceQuantity: Math.max(0, Number(item.maintenanceQuantity) || 0),
+      timestamp: Date.now()
+    };
+
+    if (existingIdx >= 0) {
+      list[existingIdx] = saved;
+    } else {
+      list.unshift(saved);
+    }
+
+    saveToStorage(KEY_INVENTORY, list);
+    syncDocumentToCloud('inventory', saved.id, saved);
+    return saved;
+  },
+
+  deleteInventoryItem(id: string): boolean {
+    const list = loadFromStorage<InventoryItem[]>(KEY_INVENTORY, INITIAL_INVENTORY);
+    const next = list.filter(i => i.id !== id);
+    if (next.length === list.length) return false;
+    saveToStorage(KEY_INVENTORY, next);
+    deleteDocumentFromCloud('inventory', id);
+    return true;
+  },
+
   // REAL-TIME FIRESTORE MULTI-DEVICE SYNC
   initCloudListeners(): () => void {
     const unsubUsers = subscribeToCloudCollection('users', (cloudUsers) => {
@@ -3380,6 +3530,13 @@ export const dbService = {
       }
     });
 
+    const unsubInventory = subscribeToCloudCollection('inventory', (cloudInv) => {
+      if (cloudInv && cloudInv.length > 0) {
+        localStorage.setItem(KEY_INVENTORY, JSON.stringify(cloudInv));
+        window.dispatchEvent(new Event('educenter-db-change'));
+      }
+    });
+
     return () => {
       if (unsubUsers) unsubUsers();
       if (unsubStaffAtt) unsubStaffAtt();
@@ -3392,6 +3549,7 @@ export const dbService = {
       if (unsubNotices) unsubNotices();
       if (unsubLmsDocs) unsubLmsDocs();
       if (unsubAppSettings) unsubAppSettings();
+      if (unsubInventory) unsubInventory();
     };
   },
 
@@ -3412,6 +3570,7 @@ export const dbService = {
     localStorage.setItem(KEY_SALARY_SLIPS, JSON.stringify(INITIAL_SALARY_SLIPS));
     localStorage.setItem(KEY_NOTICES, JSON.stringify(INITIAL_NOTICES));
     localStorage.setItem(KEY_LMS_DOCUMENTS, JSON.stringify([]));
+    localStorage.setItem(KEY_INVENTORY, JSON.stringify(INITIAL_INVENTORY));
     window.dispatchEvent(new Event('educenter-db-change'));
   }
 };

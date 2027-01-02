@@ -745,6 +745,41 @@ assert(
   `computeTeachingSummary formats cleanly (expected "Python-4, Java-2, C-3, C++-1", got "${multiSummary}")`
 );
 
+// STAGE 14: IMS INVENTORY & ASSETS (ADD, EDIT, FILTER, DELETE)
+console.log('\n--- STAGE 14: IMS INVENTORY & ASSETS ---');
+const initialInv = dbService.getInventory();
+assert(initialInv.length >= 6, `Initial inventory seeded (${initialInv.length} items)`);
+const addedAsset = dbService.saveInventoryItem({
+  branchId: 'new_bus_stand',
+  itemName: 'Ubuntu Lab Server Rack',
+  category: 'electronics',
+  location: 'Server Room',
+  serialNumber: 'SRV-NBS-01',
+  quantity: 4,
+  availableQuantity: 3,
+  maintenanceQuantity: 1,
+  condition: 'working',
+  assignedTo: 'Anand'
+});
+assert(
+  dbService.getInventory('new_bus_stand', 'electronics', 'Ubuntu').some(i => i.id === addedAsset.id),
+  'Added IMS asset appears in branch/category/search filter'
+);
+const editedAsset = dbService.saveInventoryItem({
+  ...addedAsset,
+  availableQuantity: 4,
+  maintenanceQuantity: 0,
+  location: 'Main Server Rack'
+});
+assert(
+  editedAsset.id === addedAsset.id &&
+  editedAsset.availableQuantity === 4 &&
+  editedAsset.location === 'Main Server Rack',
+  'Edited IMS asset updates in place without duplicating'
+);
+assert(dbService.deleteInventoryItem(addedAsset.id), 'deleteInventoryItem removes asset cleanly');
+assert(!dbService.getInventory().some(i => i.id === addedAsset.id), 'Deleted asset is no longer returned');
+
 console.log('\n========================================================');
 console.log(`WORKFLOW TEST RESULTS: ${passCount} PASSED, ${failCount} FAILED`);
 console.log('========================================================');

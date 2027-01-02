@@ -481,11 +481,14 @@ export interface InventoryItem {
   itemName: string;
   category: 'pc_hardware' | 'furniture' | 'books_kits' | 'electronics' | 'office_supplies';
   serialNumber?: string;
+  location?: string;
   quantity: number;
   availableQuantity: number;
+  maintenanceQuantity?: number;
   condition: 'working' | 'maintenance' | 'scrap';
   purchaseDate?: string;
   assignedTo?: string;
+  notes?: string;
   timestamp: number;
 }
 
